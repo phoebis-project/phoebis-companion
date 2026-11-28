@@ -43,6 +43,7 @@ first.
 address), the `model`, the `account` by its pseudonym, when the pin was placed and last used, `warm` and `warm_until`
 for its cache entry, its `runway_minutes` on the window that binds it (`binding_window`), read by the same rule as a
 window's with the account's subscription end counted only while it lies ahead, and its `slow_down` figures.
+`binding_window` and `runway_minutes` read `null` where no window binds the pin.
 
 A model reads the answer for pace alone. A window's `fit` says whether new work has room on it, and `fits` leaves room
 for a long run or a fan-out. A `null` runway means that nothing burns, or that the window resets or the account's
