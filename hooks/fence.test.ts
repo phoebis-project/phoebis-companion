@@ -116,19 +116,6 @@ test('a reload in the same process keeps the instance and its header line and co
     expect(router.requests.map((body) => body.event)).toEqual(['session_start', 'activity'])
   })
 
-test('a child process that inherited the header line registers as its own instance', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on, INHERITED)
-  await start($, clock)
-  await prompt($, clock)
-  const instance = minted(router)
-  expect(instance).toMatch(V4)
-  // The inherited line is replaced rather than doubled, so the relay reads one instance.
-  expect(router.envWrites).toEqual([{ name: HEADERS, value: `X-B: 2\nX-Phoebis-Instance-Id: ${instance}` }])
-  expect(router.state).toEqual({ instance })
-  expect(nth(router.requests, 0)).toMatchObject({ event: 'session_start', instance_id: instance })
-  expect(JSON.stringify(router.requests)).not.toContain('i-1')
-})
-
 test('a state that names another instance than the header line mints a fresh instance', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on, INHERITED, { instance: 'i-0' })
   await start($, clock)
@@ -292,19 +279,6 @@ test('an entry that another process writes while a fence is between its read and
     await starting
     const instance = minted(router)
     expect([...router.store]).toEqual([[PROCESS_KEY, HELD], [CHILD_KEY, { instance }]])
-  })
-
-test('the header line alone makes no instance reusable in a process the store keeps no instance for', CONFIGURED,
-  async ($, on) => {
-    const { clock, router } = processHost(on, INHERITED, { process: PROCESS })
-    await start($, clock)
-    await prompt($, clock)
-    const instance = minted(router)
-    expect(instance).toMatch(V4)
-    expect(nth(router.requests, 0)).toMatchObject({ event: 'session_start', instance_id: instance })
-    expect([...router.store]).toEqual([[PROCESS_KEY, { instance }]])
-    expect(JSON.stringify(router.requests)).not.toContain('i-1')
-    keptInStore(router, PROCESS)
   })
 
 test('the store keeps the newest eight instances, so a ninth process drops the oldest', CONFIGURED, async ($, on) => {

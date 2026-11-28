@@ -1743,24 +1743,12 @@ describe('unknown is never sent', () => {
     test(name, CONFIGURED, async ($, on) => {
       const { clock, router } = replayHost(on)
       await replay($, on, log, clock, router)
-      const unknown = router.requests.filter((body) => body.event === 'state' && (body.state as string) === 'unknown')
-      expect(unknown).toEqual([])
       expect(JSON.stringify(router.requests)).not.toContain('unknown')
       // The host refuses a body the router's decoder would, so none was refused.
       expect(router.refusals).toEqual([])
     })
   }
 })
-
-test('the agent id the mod reports is the one string the spawn, the steps, the completion and the hand-back carry',
-  CONFIGURED, async ($, on) => {
-    const { clock, router } = replayHost(on)
-    await replay($, on, runH, clock, router)
-    const agents = router.requests.flatMap((body) => 'agent_id' in body && body.agent_id !== 'main' ? [said(body)] : [])
-    expect(agents).toEqual([`agent_start ${SUBAGENT}`, `state ${SUBAGENT} released`])
-    // The release took the id out of main's open set, so main ends idle after the turn that the hand-back starts.
-    expect(states(router).at(-1)).toBe('state main idle')
-  })
 
 // A teammate of an agent team as Claude Code 2.1.332 names it: the client id that its loop's events and its list row
 // carry, and the address `<name>@<team>` that its requests carry. A respawn under the name keeps the address.

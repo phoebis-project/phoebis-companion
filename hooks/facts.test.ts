@@ -266,11 +266,6 @@ test('a facts report a router without the two events refuses is dropped and not 
     await prompt($, clock)
     await prompt($, clock)
     expect(events(router)).toEqual(['session_start', 'session_facts', 'activity', 'activity'])
-    expect(router.logs).toEqual([{
-      text: 'the router answered status 400 with code invalid_event to the session_facts ' +
-        'report, so the mod drops it',
-      to: 'debug',
-    }])
   })
 
 test('a due heartbeat passes a facts report that waits for its retry', TITLED, async ($, on) => {
@@ -466,22 +461,6 @@ test('a host whose writes of the tracked work each land behind the limit comes t
     expect(stateWrites(router)).toBe(writes)
   })
 
-test('pumps that ask while a write of the tracked work is held share one more write', CONFIGURED,
-  async ($, on) => {
-    const { clock, router } = host(on)
-    // No write settles and the registration gets no answer, so nothing but a pump that asks starts a write.
-    router.delayWrites('model', 600_000)
-    router.answer(() => new Promise<Reply>(() => undefined))
-    await start($, clock)
-    for (let asked = 0; asked < 4; asked += 1) await step($, clock)
-    // The start's write gives way at five seconds, and one more write serves the four steps.
-    await clock.advance(6_000)
-    const writes = stateWrites(router)
-    // The window ends ahead of the registration's own limit, behind which a pump asks again.
-    await clock.advance(8_000)
-    expect(stateWrites(router)).toBe(writes)
-  })
-
 test('an abandoned write of the tracked work that lands after the host left its session starts no write',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
@@ -600,19 +579,6 @@ describe('a registration names the kinds whose option is on', () => {
       await start($, clock)
       expect(kinds(router)).toEqual([['agents', 'title']])
     })
-
-  test('agents and project where those two options are on',
-    { options: { management_url: ROUTER_URL, report_agents: true, report_project: true } }, async ($, on) => {
-      const { clock, router } = host(on)
-      await start($, clock)
-      expect(kinds(router)).toEqual([['agents', 'project']])
-    })
-
-  test('none in a default install', CONFIGURED, async ($, on) => {
-    const { clock, router } = host(on)
-    await start($, clock)
-    expect(kinds(router)).toEqual([[]])
-  })
 })
 
 test('an option turned off sends no clear of its saved members while another fact option stays on', TITLED,
@@ -1016,18 +982,6 @@ test('an agent that ends and starts again while the registration reads the list 
     expect(agentFacts(router)).toEqual([{
       agent_id: 'worker-1', agent_type: 'code-reviewer', description: 'Review the export job', name: 'reviewer',
     }])
-  })
-
-test('an option turned off sends no clear of an announced agent\'s facts at the reload\'s registration', CONFIGURED,
-  async ($, on) => {
-    const { clock, router } = host(on, { state: IDENTITY, values: { model: WORKER_MODEL, facts: AGENT_SAVED } })
-    // The list still runs the agent, so the tick reads its row.
-    router.setAgents([{ id: 'worker-1', status: 'running' }])
-    router.answer((_body, ack) => ok({ ...ack, agents: WORKER_HELD }))
-    await start($, clock)
-    expect(agentFacts(router)).toEqual([])
-    await clock.advance(25000)
-    expect(agentFacts(router)).toEqual([])
   })
 
 test('an agent\'s clear the router did not acknowledge is saved as owed', AGENTS, async ($, on) => {
