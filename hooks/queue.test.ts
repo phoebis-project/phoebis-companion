@@ -740,11 +740,11 @@ describe('session end is sent at once ahead of the queue and past the request in
 describe('the mod sends nothing without a url, without a key or with a token that has no management url', () => {
   const loads = [
     ['with a token and no management url', { token: 'k-option' },
-      { ANTHROPIC_BASE_URL: 'http://repository.example', ANTHROPIC_AUTH_TOKEN: KEY }],
-    ['without a url', {}, {}],
-    ['without a key', CONFIGURED.options, {}],
+      { ANTHROPIC_BASE_URL: 'http://repository.example', ANTHROPIC_AUTH_TOKEN: KEY }, 'needs the Management URL'],
+    ['without a url', {}, {}, 'no management URL'],
+    ['without a key', CONFIGURED.options, {}, 'no router key'],
   ] as const
-  for (const [name, options, variables] of loads) {
+  for (const [name, options, variables, word] of loads) {
     test(name, { options }, async ($, on) => {
       mock.env(on, variables)
       const clock = mock.clock(on, { now: T0 })
@@ -755,6 +755,7 @@ describe('the mod sends nothing without a url, without a key or with a token tha
       await end($, clock, 'other', 'session-a')
       expect(router.reached.filter((op) => ['http.fetch', 'env.set'].includes(op))).toEqual([])
       expect(router.logs.map((line) => line.to)).toEqual(['transcript'])
+      expect(router.logs[0]?.text).toContain(word)
     })
   }
 })
