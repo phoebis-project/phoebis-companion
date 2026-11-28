@@ -112,11 +112,11 @@ function restoreSlot<T>(slot: FactsSlot<T>, saved: SavedSlot<T>): void {
 // left out, so the slots and the records stay in step.
 export function restoreFacts(saved: SavedFacts): void {
   for (const entry of saved.agents) {
-    const record = agents.get(entry.id)
-    if (record === undefined) continue
-    restoreSlot(record, entry)
+    const agent = agents.get(entry.id)
+    if (agent === undefined) continue
+    restoreSlot(agent, entry)
     // No spawn fires again at a reload, so the saved set stands until the list's next read.
-    if (entry.facts !== undefined) record.facts = entry.facts
+    if (entry.facts !== undefined) agent.facts = entry.facts
   }
   // The saved set does not say which members owed the mark, so the mark comes back while either kind is on. The
   // one report that it costs carries the present set.
