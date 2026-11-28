@@ -5,6 +5,8 @@ import type {
   ConfigValue,
   HttpResponse,
   On,
+  OpEventOf,
+  OpEventResult,
   PromptEditResult,
   PromptSubmitResult,
   RegisteredToolSpec,
@@ -141,6 +143,8 @@ export type FakeRouter = {
   }[]) => void
   /** Moves the session's place for the reads that follow. */
   setPlace: (place: FakePlace) => void
+  /** Posts a body to the router as the mod's reports reach it, and answers the router's status. */
+  post: (body: Record<string, unknown>) => Promise<{ status: number }>
   /** Replaces the default answer for the next request, and several calls answer the next requests in turn. */
   answer: (fn: Answer) => void
   /** Replaces the default answer, a `200` with `SAMPLE_ALLOWANCE`, for the next GET, and several calls queue up. */
@@ -311,6 +315,28 @@ const EVENT_FIELDS: Record<string, { required: string[]; optional: string[] }> =
 
 const COMMON_FIELDS = ['event', 'instance_id', 'protocol', 'sequence', 'session_id']
 
+// The type that the router's decoder reads each member as. The decoder reads a null of an optional member as an absent
+// member, and a member of another type fails it before it tests a word.
+const MEMBER_TYPES: Record<string, 'boolean' | 'signed' | 'string' | 'unsigned' | 'words'> = {
+  agent_id: 'string', agent_type: 'string', branch: 'string', cache_warming: 'boolean', cwd: 'string',
+  deadline: 'signed', description: 'string', kind: 'string', name: 'string', park_kind: 'string',
+  previous_instance_id: 'string', project: 'string', reported_facts: 'words', repository: 'string',
+  repository_root: 'string', request_generation: 'unsigned', state: 'string', title: 'string', wake_at: 'signed',
+}
+
+// Whether a value has the type that the router's decoder reads its member as. A member with no row is one of the five
+// common members, whose own tests stand in `invalid`.
+function ofType(type: string | undefined, value: unknown): boolean {
+  const whole = (from: number, below: number): boolean =>
+    Number.isInteger(value) && (value as number) >= from && (value as number) < below
+  if (type === 'boolean') return typeof value === 'boolean'
+  if (type === 'signed') return whole(-(2 ** 63), 2 ** 63)
+  if (type === 'string') return typeof value === 'string'
+  if (type === 'unsigned') return whole(0, 2 ** 64)
+  if (type === 'words') return Array.isArray(value) && value.every((word) => typeof word === 'string')
+  return true
+}
+
 // The router's decoder, so a body the router would refuse is refused here with the same code.
 function invalid(body: Record<string, unknown>): string | undefined {
   if (body.protocol !== 1) return body.protocol === undefined ? 'invalid_event' : 'unsupported_protocol'
@@ -320,33 +346,36 @@ function invalid(body: Record<string, unknown>): string | undefined {
   if (Object.keys(body).some((key) => !allowed.has(key))) return 'invalid_event'
   if ([...COMMON_FIELDS, ...fields.required].some((key) => body[key] === undefined)) return 'invalid_event'
   if (fields.required.some((key) => body[key] === null)) return 'invalid_event'
+  // The router's decoder reads a null of an optional member as an absent member, so each test below reads the body
+  // without those members.
+  const read = Object.fromEntries(Object.entries(body).filter(([, value]) => value !== null))
   // The router reads a repeated word once, so only a word that names no kind is refused.
-  const kinds = body.reported_facts
+  const kinds = read.reported_facts
   if (kinds !== undefined && (!Array.isArray(kinds) ||
     kinds.some((word) => typeof word !== 'string' || !['agents', 'project', 'title'].includes(word)))) {
     return 'invalid_event'
   }
-  if (body.cache_warming !== undefined && typeof body.cache_warming !== 'boolean') return 'invalid_event'
-  const ids = [body.session_id, body.instance_id, body.agent_id ?? 'main']
+  if (read.cache_warming !== undefined && typeof read.cache_warming !== 'boolean') return 'invalid_event'
+  const ids = [read.session_id, read.instance_id, read.agent_id ?? 'main']
   if (ids.some((id) => typeof id !== 'string' || id === '')) return 'invalid_identity'
-  if (!Number.isInteger(body.sequence) || (body.sequence as number) < 1) return 'invalid_identity'
-  // The router reads the two times as whole milliseconds, so a fraction fails its decoder.
-  if ([body.wake_at, body.deadline].some((at) => at !== undefined && !Number.isInteger(at))) return 'invalid_event'
-  if (body.kind !== undefined && body.kind !== 'prompt' && body.kind !== 'presence') return 'invalid_state'
-  if (body.event === 'state') {
-    if (!['busy', 'idle', 'parked', 'released', 'unknown'].includes(String(body.state))) return 'invalid_state'
-    const parked = body.state === 'parked'
-    if (!parked && (body.park_kind !== undefined || body.wake_at !== undefined || body.deadline !== undefined)) {
+  if (!Number.isInteger(read.sequence) || (read.sequence as number) < 1) return 'invalid_identity'
+  // The router's decoder reads each member into its type before it tests a word, so a member of another type fails it
+  // ahead of the two words below.
+  if (Object.entries(read).some(([key, value]) => !ofType(MEMBER_TYPES[key], value))) return 'invalid_event'
+  if (read.kind !== undefined && read.kind !== 'prompt' && read.kind !== 'presence') return 'invalid_state'
+  if (read.event === 'state') {
+    if (!['busy', 'idle', 'parked', 'released', 'unknown'].includes(String(read.state))) return 'invalid_state'
+    const parked = read.state === 'parked'
+    if (!parked && (read.park_kind !== undefined || read.wake_at !== undefined || read.deadline !== undefined)) {
       return 'invalid_event'
     }
-    // The router decodes the kind as an optional string and takes a null as absent. A kind of another type fails its
-    // decoder, and a parked report without a kind is refused with the same code.
-    if (parked && typeof body.park_kind !== 'string') return 'invalid_event'
-    if (parked && !['background', 'scheduled', 'both'].includes(String(body.park_kind))) return 'invalid_state'
-    if (parked && body.park_kind !== 'background' && body.wake_at === undefined) return 'invalid_event'
+    // A kind of another type fails its decoder, and a parked report without a kind is refused with the same code.
+    if (parked && read.park_kind === undefined) return 'invalid_event'
+    if (parked && !['background', 'scheduled', 'both'].includes(String(read.park_kind))) return 'invalid_state'
+    if (parked && read.park_kind !== 'background' && read.wake_at === undefined) return 'invalid_event'
     // A background park holds no wake time and a scheduled park no deadline, and the router refuses the spare one.
-    if (parked && body.park_kind === 'background' && body.wake_at !== undefined) return 'invalid_event'
-    if (parked && body.park_kind === 'scheduled' && body.deadline !== undefined) return 'invalid_event'
+    if (parked && read.park_kind === 'background' && read.wake_at !== undefined) return 'invalid_event'
+    if (parked && read.park_kind === 'scheduled' && read.deadline !== undefined) return 'invalid_event'
   }
   return undefined
 }
@@ -442,6 +471,14 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     setPlace: (next) => {
       place = next
       if (next.cwd !== undefined) places.set(next.cwd, next)
+    },
+    post: async (body) => {
+      const result = await fetched({
+        url: 'http://127.0.0.1:1/v0/companion/events',
+        init: { method: 'POST', body: JSON.stringify(body) },
+      })
+      if (result.deny !== undefined) throw new Error(result.deny)
+      return { status: result.value.status }
     },
     answer: (fn) => {
       answers.push(fn)
@@ -558,7 +595,7 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     return ack
   }
 
-  on('http.fetch', async (_$, e) => {
+  async function fetched(e: OpEventOf['http.fetch']): Promise<OpEventResult<'http.fetch'>> {
     router.reached.push('http.fetch')
     const init = e.init ?? {}
     if (init.body === undefined) {
@@ -606,7 +643,9 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       router.refusals.push({ status: reply.status, ...(reply.body as Refusal) })
     }
     return { value: response(reply) }
-  })
+  }
+
+  on('http.fetch', (_$, e) => fetched(e))
   on('session.id', async () => {
     router.reached.push('session.id')
     const denial = idDenials.shift()

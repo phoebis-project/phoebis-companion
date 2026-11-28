@@ -796,6 +796,33 @@ test('a report the router refuses with a 400 or a 413 is dropped with one debug 
   ])
 })
 
+test('the test router takes a state report whose wake time is null outside a park', CONFIGURED, async ($, on) => {
+  const { router } = host(on)
+  const body = { protocol: 1, event: 'state', session_id: 'session-a', instance_id: 'instance-a', sequence: 1,
+    agent_id: 'main', state: 'busy', wake_at: null }
+  const answer = await router.post(body)
+  expect(answer.status).toBe(200)
+  expect(router.refusals).toEqual([])
+})
+
+test('the test router answers a state report whose park kind is a number as a body that fails the decoder',
+  CONFIGURED, async ($, on) => {
+    const { router } = host(on)
+    const body = { protocol: 1, event: 'state', session_id: 'session-a', instance_id: 'instance-a', sequence: 1,
+      agent_id: 'main', state: 'sleeping', park_kind: 7 }
+    await router.post(body)
+    expect(router.refusals).toEqual([{ status: 400, code: 'invalid_event' }])
+  })
+
+test('the test router answers a state report whose request generation is negative as a body that fails the decoder',
+  CONFIGURED, async ($, on) => {
+    const { router } = host(on)
+    const body = { protocol: 1, event: 'state', session_id: 'session-a', instance_id: 'instance-a', sequence: 1,
+      agent_id: 'main', state: 'sleeping', request_generation: -1 }
+    await router.post(body)
+    expect(router.refusals).toEqual([{ status: 400, code: 'invalid_event' }])
+  })
+
 test('the key appears in the Authorization header and nowhere else', CONFIGURED, async ($, on) => {
   mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
   const clock = mock.clock(on)
