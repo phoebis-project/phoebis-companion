@@ -193,11 +193,6 @@ export type FakeRouter = {
   delayGit: (ms: number) => void
   /** Holds the next `$.session.id()` for this long on the clock before it answers. */
   delayId: (ms: number) => void
-  /**
-   * Holds the next `$.state.set` of the plugin's identity for this long on the clock before the write lands, as a host
-   * whose hook on the write runs for a while does.
-   */
-  delayIdentityWrite: (ms: number) => void
   /** Holds the next `$.agent.list()` for this long on the clock before it answers. */
   delayList: (ms: number) => void
   /** Holds the next `$.state.get` of the plugin's tracked work for this long on the clock before it answers. */
@@ -209,6 +204,11 @@ export type FakeRouter = {
   delayRegister: (ms: number) => void
   /** Holds the fence's next read of its key (`$.store.get`) for this long on the clock before it answers. */
   delayStore: (ms: number) => void
+  /**
+   * Holds the next write of an identity key (`$.store.set`) for this long on the clock, so a case can change the store
+   * between a fence's read of the keys and its write.
+   */
+  delayStoreWrite: (ms: number) => void
   /** Holds the next `$.state.set` of that value for this long on the clock before the write lands. */
   delayWrite: (key: 'facts' | 'model', ms: number) => void
   /** Holds each `$.state.set` of that value from here on for this long on the clock before it lands. */
@@ -417,11 +417,11 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   let envSetDelayMs = 0
   let gitDelayMs = 0
   let idDelayMs = 0
-  let identityWriteDelayMs = 0
   let listDelayMs = 0
   let modelDelayMs = 0
   let registerDelayMs = 0
   let storeDelayMs = 0
+  let storeWriteDelayMs = 0
   const writeDelayMs: Record<'facts' | 'model', number> = { facts: 0, model: 0 }
   const writesDelayMs: Record<'facts' | 'model', number> = { facts: 0, model: 0 }
   // The agents the router holds per session, each with its generation.
@@ -523,9 +523,6 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     delayId: (ms) => {
       idDelayMs = ms
     },
-    delayIdentityWrite: (ms) => {
-      identityWriteDelayMs = ms
-    },
     delayList: (ms) => {
       listDelayMs = ms
     },
@@ -537,6 +534,9 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     },
     delayStore: (ms) => {
       storeDelayMs = ms
+    },
+    delayStoreWrite: (ms) => {
+      storeWriteDelayMs = ms
     },
     delayWrite: (key, ms) => {
       writeDelayMs[key] = ms
@@ -746,10 +746,7 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       router.state = e.value as Identity
       return { value: { isSet: true, version: stateVersion } }
     }
-    if (identityWriteDelayMs === 0) return land()
-    const ms = identityWriteDelayMs
-    identityWriteDelayMs = 0
-    return clock.sleep(ms).then(land)
+    return land()
   })
   on('store.get', async (_$, e) => {
     router.reached.push('store.get')
@@ -762,9 +759,15 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   })
   on('store.set', (_$, e) => {
     router.reached.push('store.set')
-    // The host keeps JSON text, so a read gives back the value's JSON form.
-    router.store.set(e.key, JSON.parse(JSON.stringify(e.value)))
-    return { value: undefined }
+    const write = (): { value: undefined } => {
+      // The host keeps JSON text, so a read gives back the value's JSON form.
+      router.store.set(e.key, JSON.parse(JSON.stringify(e.value)))
+      return { value: undefined }
+    }
+    if (!e.key.startsWith('identity:') || storeWriteDelayMs === 0) return write()
+    const ms = storeWriteDelayMs
+    storeWriteDelayMs = 0
+    return clock.sleep(ms).then(write)
   })
   on('store.delete', (_$, e) => {
     router.reached.push('store.delete')

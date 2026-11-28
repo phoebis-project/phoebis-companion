@@ -282,8 +282,8 @@ test('a child process mints its own instance beside the one the store keeps for 
 test('an entry that another process writes while a fence is between its read and its write stays in the store',
   CONFIGURED, async ($, on) => {
     const { clock, router } = processHost(on, { ANTHROPIC_AUTH_TOKEN: KEY }, { process: CHILD })
-    // The fence has read the empty store when the host holds its identity write, which comes ahead of its store write.
-    router.delayIdentityWrite(1000)
+    // The fence has read the store's keys when the host holds its store write.
+    router.delayStoreWrite(1000)
     const starting = $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
     await clock.settle()
     // The parent's fence writes its entry meanwhile.
