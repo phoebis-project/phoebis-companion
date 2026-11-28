@@ -66,7 +66,10 @@ export type FakeOptions = {
    * module.
    */
   state?: Identity
-  /** The other values the host already holds for the plugin, by key, as it does across a hot reload of the module. */
+  /**
+   * The other values the host already holds for the plugin under the starting id, by key, as it does across a hot
+   * reload of the module.
+   */
   values?: Record<string, unknown>
   /**
    * What `$.process.run` prints for the client process's identity. Absent, the host runs no command, as a surface
@@ -431,7 +434,16 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   const identities = new Map<string, Identity>()
   if (options.state !== undefined) identities.set(id, options.state)
   let stateVersion = options.state === undefined ? 0 : 1
-  const values = new Map(Object.entries(options.values ?? {}))
+  const values = new Map<string, Map<string, unknown>>()
+  const valuesOf = (session: string): Map<string, unknown> => {
+    let own = values.get(session)
+    if (own === undefined) {
+      own = new Map()
+      values.set(session, own)
+    }
+    return own
+  }
+  for (const [key, value] of Object.entries(options.values ?? {})) valuesOf(id).set(key, value)
   let spawned = 0
 
   const router: FakeRouter = {
@@ -694,17 +706,22 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       modelDelayMs = 0
       await clock.sleep(ms)
     }
-    if (e.key !== 'identity') return { value: { value: values.get(e.key), version: values.has(e.key) ? 1 : 0 } }
+    if (e.key !== 'identity') {
+      const own = valuesOf(id)
+      return { value: { value: own.get(e.key), version: own.has(e.key) ? 1 : 0 } }
+    }
     return { value: { value: identities.get(id), version: identities.has(id) ? stateVersion : 0 } }
   })
   on('state.set', (_$, e) => {
     router.reached.push('state.set')
     if (e.key !== 'identity') {
       const key = e.key
+      // The host writes under the session the call was made in, whatever id it moves to while the write is held.
+      const under = valuesOf(id)
       const denial = writesDenial[key] ?? writeDenials[key].shift()
       if (denial !== undefined) return { deny: denial }
       const write = (): { value: { isSet: boolean; version: number } } => {
-        values.set(e.key, e.value)
+        under.set(e.key, e.value)
         router.values.set(e.key, e.value)
         return { value: { isSet: true, version: 1 } }
       }
