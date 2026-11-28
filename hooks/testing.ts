@@ -330,7 +330,8 @@ function ofType(type: string | undefined, value: unknown): boolean {
   const whole = (from: number, below: number): boolean =>
     Number.isInteger(value) && (value as number) >= from && (value as number) < below
   if (type === 'boolean') return typeof value === 'boolean'
-  if (type === 'signed') return whole(-(2 ** 63), 2 ** 63)
+  // The client writes `-(2 ** 63)` as a text that lies below the decoder's range, so the range leaves it out.
+  if (type === 'signed') return Number.isInteger(value) && Math.abs(value as number) < 2 ** 63
   if (type === 'string') return typeof value === 'string'
   if (type === 'unsigned') return whole(0, 2 ** 64)
   if (type === 'words') return Array.isArray(value) && value.every((word) => typeof word === 'string')
