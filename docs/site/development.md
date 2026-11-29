@@ -77,10 +77,14 @@ and on a pull request that touches a file the guard reads (`.claude-plugin/plugi
    (`docs/site/changelog.md has no '## {version}' section for the manifest's version`). Behind the guard a full release
    writes the entry: the job `catalog` sets the entry's source to the companion's `https://` address with the tag as its
    `ref` and the tagged commit as its `sha`, and the entry's description to the manifest's, in one commit on the
-   catalog's `main` with the message `Name phoebis-companion X.Y.Z`. A prerelease, which is a tag with a suffix or a
-   release that GitHub marks as one, writes nothing. A release whose version is not higher than the one that the catalog
-   names is refused (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release
-   cut from an earlier line takes no user back.
+   catalog's `main` with the message `Name phoebis-companion X.Y.Z`. Ahead of the write the job reads the release again
+   and writes nothing where the release is gone or a draft, where its tag or its mark differs from the published one's,
+   or where the tag names another commit. GitHub's documentation does not say whether the job's read-only token reads a
+   release that is a draft again as a draft or as gone, and the job writes nothing in either case. A prerelease, which
+   is a tag with a suffix or a release that GitHub marks as one, writes nothing. A release whose version is not higher
+   than the one that the catalog names is refused
+   (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release cut from an
+   earlier line takes no user back.
 
 No step by hand follows a release: the catalog names the release once its run ends, and a checkout of the catalog takes
 the workflow's commit with a fast-forward pull. A release whose run fails for a reason in its commit is deleted with its

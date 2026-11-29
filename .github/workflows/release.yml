@@ -205,9 +205,29 @@ jobs:
       - if: github.event_name == 'release' && steps.entry.outputs.write == 'true'
         env:
           BLOB: ${{ steps.read.outputs.blob }}
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          # The job's own token reads this repository. The App's token above stays with the write alone.
+          JOB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
           TAG: ${{ needs.guard.outputs.version }}
         run: |
+          # The entry names a tag, and a release or its tag can change behind the event while the job waits. So both
+          # are read again here, and the step writes nothing where one differs from the publication. No line prints a
+          # value of an answer.
+          release=$(GH_TOKEN="$JOB_TOKEN" gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" 2> /dev/null) \
+            || { echo "the release of '$EVENT_TAG' is gone"; exit 1; }
+          [ "$(jq -r '.draft' <<< "$release")" = false ] \
+            || { echo "the release of '$EVENT_TAG' is a draft again"; exit 1; }
+          [ "$(jq -r '.tag_name' <<< "$release")" = "$EVENT_TAG" ] \
+            || { echo "the release of this run no longer names the tag '$EVENT_TAG'"; exit 1; }
+          [ "$(jq -r '.prerelease' <<< "$release")" = "$EVENT_PRERELEASE" ] \
+            || { echo "the prerelease mark of the release '$EVENT_TAG' changed behind its publication"; exit 1; }
+          tagged=$(GH_TOKEN="$JOB_TOKEN" gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$EVENT_TAG" 2> /dev/null) \
+            || tagged='{}'
+          [ "$(jq -r '.sha // empty' <<< "$tagged")" = "$GITHUB_SHA" ] \
+            || { echo "the tag '$EVENT_TAG' no longer names the commit of this run"; exit 1; }
           gh api -X PUT "$CATALOG_FILE" \
             -f branch=main -f message="Name $ENTRY $TAG" -f content="$(base64 -w 0 new.json)" \
             -f sha="$BLOB" > /dev/null
