@@ -138,12 +138,18 @@ type Model = {
   // the client answered before the spawn holds no row of the new run, and that is no sign the run left, so such a list
   // leaves the address with it.
   spawnedHolders: Set<string>
+  // Counts the asks and the arrivals of the list reads and the spawn answers of this load, in the order in which the
+  // mod asked or was answered.
+  order: number
+  // The number that the counter gave when the list answer or the spawn's answer that gave each address arrived. An
+  // address that a reload restored has none.
+  given: Map<string, number>
 }
 
 // The client's list as a registration read it, with the subagents the mod held when it asked. The answer arrives later,
 // and an agent can end and start again under its id meanwhile, so a row counts only for a record the list was asked
 // for.
-type Listed = { rows: AgentInfo[]; asked: AgentRecord[] }
+type Listed = { rows: AgentInfo[]; asked: AgentRecord[]; order: number }
 
 const ENDED = new Set(['completed', 'failed', 'killed'])
 const LIVE = new Set(['idle', 'pending', 'running', 'waiting'])
@@ -268,6 +274,8 @@ function freshModel(): Model {
     released: new Set(),
     addresses: new Map(),
     spawnedHolders: new Set(),
+    order: 0,
+    given: new Map(),
   }
 }
 
@@ -381,7 +389,7 @@ function wireOf(agentId: string): string {
 // A respawn under a name is a new run at the same address, so the earlier run's record ends first: the router reads
 // its release ahead of the new run's start, and the new run holds nothing that the earlier one left open. A parent that
 // both runs share keeps the address in its open set, so it stays parked on the address through the move.
-function giveAddress(address: string, clientId: string, parent: string | undefined): void {
+function giveAddress(address: string, clientId: string, parent: string | undefined, order: number): void {
   const holder = model.addresses.get(address)
   if (holder !== undefined && holder !== clientId) {
     model.spawnedHolders.delete(holder)
@@ -389,14 +397,18 @@ function giveAddress(address: string, clientId: string, parent: string | undefin
     if (earlier !== undefined) release(address, earlier.parent === parent ? parent : undefined)
   }
   model.addresses.set(address, clientId)
+  model.given.set(address, order)
 }
 
 // A read of the client's list hands each teammate's address to a row. A row takes an address that another client id
 // holds only while the row is live and the holder's row ended or left the list, since a respawn under the name keeps
 // the address and an ended teammate's row can stay listed for seconds beside the new run's. A holder that only its
 // spawn answer has named yet has not left a list that lacks its row. The rows go parents first, since a move reads a
-// row's parent as an address and the parent's own row gives that address.
-function noteTeammates(rows: AgentInfo[]): void {
+// row's parent as an address and the parent's own row gives that address. The host answers its list reads in no stated
+// order, so a read that was asked ahead of the answer that gave an address to its holder says nothing about that
+// holder.
+function noteTeammates(rows: AgentInfo[], order: number): void {
+  const arrived = ++model.order
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
   const waiting = [...rows]
@@ -408,19 +420,22 @@ function noteTeammates(rows: AgentInfo[]): void {
     if (address === undefined) continue
     const holder = model.addresses.get(address)
     if (holder === undefined) {
-      giveAddress(address, row.id, undefined)
+      giveAddress(address, row.id, undefined, arrived)
       continue
     }
     const holderRow = byId.get(holder)
     const left = holderRow === undefined ? !model.spawnedHolders.has(holder) : ENDED.has(holderRow.status)
     if (!LIVE.has(row.status) || !left) continue
-    // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
-    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
+    const given = model.given.get(address)
+    if (given !== undefined && given > order) continue
     if (row.status === 'idle' || !model.agents.has(address)) {
-      giveAddress(address, row.id, undefined)
+      // A run at rest holds no record, so no parent keeps an entry for it, and a move with no record releases nothing.
+      giveAddress(address, row.id, undefined, arrived)
       continue
     }
-    giveAddress(address, row.id, row.parentId === undefined ? MAIN : wireOf(row.parentId))
+    // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
+    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
+    giveAddress(address, row.id, row.parentId === undefined ? MAIN : wireOf(row.parentId), arrived)
     adopt(address, row, 'busy')
     report(address, 'busy')
   }
@@ -435,8 +450,8 @@ function rowWire(info: AgentInfo): string | undefined {
 
 // The rows of a list read by the agent each stands for, so a teammate's record meets the row of the client id that
 // holds its address.
-function rowsByWire(rows: AgentInfo[]): Map<string, AgentInfo> {
-  noteTeammates(rows)
+function rowsByWire(rows: AgentInfo[], order: number): Map<string, AgentInfo> {
+  noteTeammates(rows, order)
   const listed = new Map<string, AgentInfo>()
   for (const info of rows) {
     const agentId = rowWire(info)
@@ -482,11 +497,12 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
     return { agentId: id, heldBy: model.addresses.get(id) }
   }
   const record = session
+  const order = ++model.order
   const listed = await agentList($)
   // The list answers for the session that asked. Under a session a clear or a resume put in its place, an adoption
   // would start the earlier session's agent on the router, so the event counts for no agent.
   if (session !== record) return undefined
-  if (listed !== undefined) noteTeammates(listed)
+  if (listed !== undefined) noteTeammates(listed, order)
   const info = listed?.find((agent) => agent.id === agentId)
   if (info !== undefined) {
     const wire = rowWire(info)
@@ -626,7 +642,12 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   // ended, since a release, a move of the address or a session in the earlier one's place can put another run there
   // while the read is out. A loop that the mod does not know keeps its judgment for a read that answers.
   const ended = model.agents.get(wireOf(clientId))
+  const record = session
+  const order = ++model.order
   const listed = await agentList($)
+  // The list answers for the session that asked. Under a session that a clear or a resume put in its place, the answer
+  // would move that session's addresses and end its turns.
+  if (session !== record) return
   if (listed === undefined) {
     if (ended !== undefined && model.agents.get(ended.id) === ended) {
       model.turning.delete(ended.id)
@@ -634,7 +655,7 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
     }
     return
   }
-  const rows = rowsByWire(listed)
+  const rows = rowsByWire(listed, order)
   const own = listed.find((agent) => agent.id === clientId)
   const agentId = own === undefined ? wireOf(clientId) : rowWire(own)
   if (agentId === undefined) return
@@ -662,10 +683,11 @@ async function reconcile($: EngineInterface): Promise<void> {
   // not in it, and a session replaced meanwhile is not the one it describes.
   const record = session
   const candidates = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
+  const order = ++model.order
   const rows = await agentList($)
   // An unreadable list judges nothing, so each agent stays as held until a later tick reads the list.
   if (rows === undefined || session !== record) return
-  const listed = rowsByWire(rows)
+  const listed = rowsByWire(rows, order)
   // A loop judged unlisted that the list names now is an agent, so its next event is judged again.
   for (const id of [...model.unlisted.keys()]) if (rows.some((agent) => agent.id === id)) model.unlisted.delete(id)
   for (const agent of candidates) {
@@ -694,7 +716,7 @@ function restate(agent: AgentRecord): void {
 // is sent again, and an agent only the mod holds is announced with its state.
 function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): void {
   const held = new Map(entries.map((entry) => [entry.agent_id, entry]))
-  const client = listed === undefined ? undefined : rowsByWire(listed.rows)
+  const client = listed === undefined ? undefined : rowsByWire(listed.rows, listed.order)
   // A reload holds each agent's set as the earlier load saved it, and no spawn fires again. The list's row is the
   // present source, as at a tick, so the whole sends behind this answer carry it. A record that took the place of
   // one the list was asked for is another run, which the row does not describe.
@@ -1059,8 +1081,9 @@ async function pump($: EngineInterface): Promise<void> {
       // The registration's answer is reconciled against the client's agents, read while nothing else can be sent.
       if (report.event === 'session_start' && response?.ok === true) {
         const asked = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
+        const order = ++model.order
         const rows = await agentList($)
-        if (rows !== undefined) listed = { rows, asked }
+        if (rows !== undefined) listed = { rows, asked, order }
       }
     } finally {
       queue.inFlight = undefined
@@ -1655,7 +1678,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
       } else {
         const address = field(r, 'teammateId')
         if (typeof address === 'string') {
-          giveAddress(address, agentId, parent)
+          giveAddress(address, agentId, parent, ++model.order)
           model.spawnedHolders.add(agentId)
         }
         const wire = wireOf(agentId)

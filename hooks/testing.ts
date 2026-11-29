@@ -241,6 +241,12 @@ export type FakeRouter = {
   /** Denies each `$.state.set` of that value from here on with the reason. */
   denyWrites: (key: 'facts' | 'model', reason: string) => void
   /**
+   * Holds the next `$.agent.list()` and answers the function that lands it. The held read answers the rows that stood
+   * when the mod asked, as a list that the client built ahead of a later change does. The function throws where the
+   * read that it holds never started.
+   */
+  holdList: () => () => void
+  /**
    * Holds the next `$.state.set` of that value and answers the function that lands it. The function throws where the
    * write it holds never started.
    */
@@ -446,6 +452,7 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   const idDenials: string[] = []
   const identityWriteDenials: string[] = []
   const listDenials: string[] = []
+  const listHolds: { land?: () => void }[] = []
   const registerDenials: string[] = []
   const writeDenials: Record<'facts' | 'model', string[]> = { facts: [], model: [] }
   const writeHolds: Record<'facts' | 'model', { land?: () => void }[]> = { facts: [], model: [] }
@@ -600,6 +607,14 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     },
     denyWrites: (key, reason) => {
       writesDenial[key] = reason
+    },
+    holdList: () => {
+      const hold: { land?: () => void } = {}
+      listHolds.push(hold)
+      return () => {
+        if (hold.land === undefined) throw new Error('the held list read never started')
+        hold.land()
+      }
     },
     holdWrite: (key) => {
       const hold: { land?: () => void } = {}
@@ -880,6 +895,15 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     router.reached.push('agent.list')
     const denial = listDenials.shift()
     if (denial !== undefined) return { deny: denial }
+    const hold = listHolds.shift()
+    if (hold !== undefined) {
+      // `setAgents` replaces the array and never changes it in place, so the held read keeps the rows of its ask.
+      const rows = agents
+      await new Promise<void>((resolve) => {
+        hold.land = resolve
+      })
+      return { value: rows as AgentInfo[] }
+    }
     if (listDelayMs > 0) {
       const ms = listDelayMs
       listDelayMs = 0

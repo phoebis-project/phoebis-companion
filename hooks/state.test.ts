@@ -2317,6 +2317,261 @@ test('a list read that names a child\'s run ahead of its parent\'s keeps both un
     ])
   })
 
+test('a list answer older than a teammate\'s new run moves its address nowhere', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock)
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  // The tick asks for the list while the earlier run is its one row, and the host holds that read.
+  const landOlder = router.holdList()
+  await clock.advance(25000)
+  router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+  await spawn($, clock)
+  // A newer read, asked at the earlier run's turn end, answers first and names the new run.
+  router.setAgents([
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+    { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+  ])
+  await complete($, clock, TEAMMATE)
+  const before = told(router).length
+  landOlder()
+  await clock.settle()
+  expect(told(router).slice(before)).toEqual([])
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+  await complete($, clock, RESPAWNED)
+  expect(told(router).slice(before)).toEqual([`state ${ADDRESS} released`])
+})
+
+test('a list read moves an address that a reload restored', CONFIGURED, async ($, on) => {
+  const saved = {
+    id: 'session-a',
+    agents: [
+      { id: 'main', state: 'parked', open: [{ id: ADDRESS, kind: 'subagent' }], lastPresence: 0 },
+      {
+        id: ADDRESS,
+        clientId: TEAMMATE,
+        parent: 'main',
+        state: 'parked',
+        open: [{ id: 'bg-1', kind: 'command', deadline: T0 + 60000 }],
+        lastPresence: 0,
+      },
+    ],
+    crons: [],
+    released: [],
+    routerReleased: [],
+  }
+  const { clock, router } = reloaded(on, saved)
+  router.answer((_body, ack) => ok({
+    ...ack,
+    agents: [
+      { agent_id: 'main', state: 'parked', park_kind: 'background', request_generation: 1 },
+      { agent_id: ADDRESS, state: 'parked', park_kind: 'background', deadline: T0 + 60000, request_generation: 1 },
+    ],
+  }))
+  // The client started the teammate again under its name, and the client id of the earlier load reads ended.
+  router.setAgents([
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+    { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+  ])
+  await start($, clock)
+  expect(told(router)).toEqual([
+    'session_start', `state ${ADDRESS} released`, `agent_start ${ADDRESS}`, `state ${ADDRESS} busy`,
+  ])
+})
+
+test('a turn-end list answer for a session that a clear replaced moves no address', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock)
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  // The teammate's turn ends, and the host holds that turn end's list read with the earlier run's row live.
+  const landEarlier = router.holdList()
+  const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+    agentId: TEAMMATE })
+  await clock.settle()
+  // A clear puts another session in place, and a spawn there gives the address to another client id.
+  await end($, clock, 'clear', 'session-a')
+  router.setId('session-b')
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+  await spawn($, clock)
+  // A step of a loop that the list does not name asks for a list that names that run.
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+  await step($, clock, 'fork-1')
+  const before = told(router).length
+  landEarlier()
+  await ending
+  await clock.settle()
+  expect(told(router).slice(before)).toEqual([])
+})
+
+// A step of a loop, read to its end, as a promise that the case awaits behind a held list read.
+async function heldStep($: Engine, agentId: string): Promise<void> {
+  const stream = $.turn.step({ turnId: 'turn-1', index: 0, model: 'claude-haiku-4-5', messageCount: 1, agentId })
+  for await (const _chunk of stream) {
+    // Read to the end, as the engine reads a step.
+  }
+}
+
+test('a list answer that was asked later with older rows moves no address', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock)
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  // Two loops that the list does not name each ask for the list. The first read answers the rows that stand when its
+  // hold ends, and the second, asked later, answers the rows that stood when it was asked.
+  router.delayList(2000)
+  const first = heldStep($, 'fork-1')
+  await clock.settle()
+  const landSecond = router.holdList()
+  const second = heldStep($, 'fork-2')
+  await clock.settle()
+  // The client starts a new run under the name, and the earlier run's row ends.
+  router.setAgents([
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+    { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+  ])
+  // The first read lands and moves the address to the new run.
+  await clock.advance(2000)
+  await first
+  const before = told(router).length
+  // The second read lands with the earlier run's row live and alone.
+  landSecond()
+  await second
+  await clock.settle()
+  expect(told(router).slice(before)).toEqual([])
+})
+
+test('a turn-end list answer older than a teammate\'s first sight moves its address nowhere', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // An earlier run under the name ends its turn while it is the list's one row, and the host holds that read.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+    const landOlder = router.holdList()
+    const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+      agentId: TEAMMATE })
+    await clock.settle()
+    // The new run's first step reads a list that names it alone, so the mod meets the address there first.
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+    await step($, clock, RESPAWNED)
+    const before = told(router).length
+    landOlder()
+    await ending
+    await clock.settle()
+    expect(told(router).slice(before)).toEqual([])
+  })
+
+test('a teammate whose call is the first event of its loop parks on the call\'s background command', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The client lists a teammate whose spawn answer the mod never met, so its call reads the list to judge the loop.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: TEAMMATE }, bash('bg-1')[1])
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, TEAMMATE)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} parked background ${T0 + 1800000}`,
+    ])
+  })
+
+test('a registration\'s list answer older than a teammate\'s new run moves its address nowhere', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    // The registration asks while an earlier run under the name is the list's one row, and the host holds that read.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    const landRegistration = router.holdList()
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // A loop that the list does not name meets the address first, so the earlier run holds it with no record.
+    await step($, clock, 'fork-0')
+    // The client starts a new run under the name, and a newer read names it.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await step($, clock, 'fork-1')
+    // The registration's answer lands with the earlier run live, and the reports that waited behind it go out.
+    landRegistration()
+    await clock.settle()
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+    ])
+  })
+
+test('a list answer asked while a teammate\'s new run spawns moves its address nowhere', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    // The client answers the spawn of a new run under the name a second later, and meanwhile a loop that the list does
+    // not name asks for the list, which the host holds with the earlier run as its one row.
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: RESPAWNED, teammateId: ADDRESS }
+    })
+    const respawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore' } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    const landOlder = router.holdList()
+    const older = heldStep($, 'fork-1')
+    await clock.settle()
+    await clock.advance(1000)
+    await respawning
+    // A newer read names the new run.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await step($, clock, 'fork-2')
+    const before = told(router).length
+    landOlder()
+    await older
+    await clock.settle()
+    expect(told(router).slice(before)).toEqual([])
+  })
+
+test('a list read that moves a teammate\'s address to a run under another parent releases its earlier resting parent',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // A heartbeat reads the new run, which main started, ahead of each event of that run.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await clock.advance(25000)
+    expect(told(router)).toEqual([
+      ...RESTING_PARENT,
+      `state ${ADDRESS} released`,
+      'state agent-1 released',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+    ])
+  })
+
 test('an unknown_agent answer takes the agent out of the announced set so its next report announces it again',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)

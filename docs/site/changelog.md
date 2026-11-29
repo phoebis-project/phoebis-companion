@@ -17,6 +17,8 @@ version in the plugin's manifest.
   is no longer reported as busy.
 - With agent teams, a teammate that is started again under its name keeps a resting parent other than the main agent
   parked on it, where that parent was reported as released.
+- With agent teams, a late answer of the client's agent list no longer reports a teammate as released that was started
+  again under its name.
 
 ## 0.1.0
 
