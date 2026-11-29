@@ -75,13 +75,14 @@ client](../router/client.md#the-environment-block), under "The environment block
 with it.
 
 With Session reports off, the mod sends no report, and the start check and the tool still run. With Cache warming off,
-the mod reports as before, and its registration tells the router to keep no prompt of the session, so the router warms
-no cache for it. The option needs Session reports on. The backoff, the heartbeat interval, the list limit, the presence
-throttle, the request limit, the start check's wait, the tool's cache and the write limit are constants, and the mod has
-no other setting. A report that did not get through, for a transport failure, a 5xx, a limit, no answer within the
-request limit of 10 seconds or a 2xx answer that does not name the report's session and its sequence, goes out again
-along a fixed backoff. A heartbeat goes out at a share of the remaining lease, within fixed bounds, and both figures are
-on [The relay](../router/relay.md#the-companion-protocol). A presence report goes out at most once a minute
+the mod sends each report as it does with the option on, and its registration tells the router to keep no prompt of the
+session, so the router warms no cache for it. The option needs Session reports on. The backoff, the heartbeat interval,
+the list limit, the presence throttle, the request limit, the start check's wait, the tool's cache and the write limit
+are constants, and the mod has no other setting. A report that did not get through, for a transport failure, a 5xx, a
+429 with which the router refuses it for a limit of its own, no answer within the request limit of 10 seconds or a 2xx
+answer that does not name the report's session and its sequence, goes out again along a fixed backoff. A heartbeat goes
+out at a share of the remaining lease, within fixed bounds, and both figures are on [The
+relay](../router/relay.md#the-companion-protocol). A presence report goes out at most once a minute
 ([Presence](reports.md#presence)).
 
 With Session title reports on, the mod reports the title a `/rename` gave the session, for the console's [Sessions
@@ -92,6 +93,7 @@ session. This option needs Session reports on too. Turned off, it clears what it
 session. With Agent reports on, the mod reports each subagent's description, its type and its name. It needs Session
 reports on as well. Turned off, it drops what it reported at the session's next registration: a running session
 registers again when the option changes, and a session that does not run registers at its next start. A session that
-nobody starts again keeps its agents' names, types and descriptions until the router's request retention, 365 days by
-default. Each of these options works on every client the mod loads on, and where a client lacks what a fact is read
+nobody starts again, or that starts again with Session reports off, keeps its agents' descriptions, names and types
+until the router's retention has passed ([`stats.retention_days`](../router/installation.md#stats), 365 days by
+default). Each of these options works on every client the mod loads on, and where a client lacks what a fact is read
 from, the mod leaves that fact out and reports the rest.
