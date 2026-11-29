@@ -62,7 +62,7 @@ and on a pull request that touches a file the guard reads (`.claude-plugin/plugi
    from the manifest.
 3. Run the manual dispatch (Actions, Release, Run workflow) on `main` as the dry run. It proves the guard, the App's
    token and the read of the catalog: the job `catalog` prints the entry that a release of the manifest's version would
-   write, and it writes nothing.
+   write, or, for a version with a suffix, that a release of it writes nothing, and it writes nothing.
 4. Create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the commit that the dry run proved, with the
    version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the workflow.
 5. The workflow's guard refuses the release when the manifest states no version

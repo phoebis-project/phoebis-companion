@@ -161,6 +161,12 @@ jobs:
           full='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           [ -z "$ref" ] || [[ "$ref" =~ $full ]] \
             || { echo "the catalog's entry '$ENTRY' names a ref that is no full version"; exit 1; }
+          # A version with a suffix is a prerelease, whose release leaves the catalog where it is. sort -V ranks it
+          # above its full version, so neither compare below says anything for it.
+          case "$TAG" in *-*)
+            echo "'$TAG' has a suffix, so a release of it writes nothing to the catalog"
+            exit 0 ;;
+          esac
           if [ "$ref" = "$TAG" ] && [ "$sha" = "$SHA" ]; then
             echo "the catalog names '$TAG' already"
             exit 0
