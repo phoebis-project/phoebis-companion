@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { fakeRouter, SAMPLE_ALLOWANCE } from './testing'
+import { fakeRouter, heldClock, SAMPLE_ALLOWANCE } from './testing'
 import type { FakeRouter } from './testing'
 
 const ROUTER = 'http://127.0.0.1:1'
@@ -15,10 +15,10 @@ const TOOL_CALL = 'mcp__phoebis-companion__allowance'
 
 type Answer = { result?: string; deny?: string }
 
-function host(on: On, key = KEY): { clock: MockClock; router: FakeRouter } {
+function host(on: On, key = KEY): { clock: MockClock; holdClock: () => () => void; router: FakeRouter } {
   mock.env(on, { ANTHROPIC_AUTH_TOKEN: key })
-  const clock = mock.clock(on, { now: T0 })
-  return { clock, router: fakeRouter(on, clock) }
+  const { clock, holdClock } = heldClock(on, { now: T0 })
+  return { clock, holdClock, router: fakeRouter(on, clock) }
 }
 
 async function start($: Engine, clock: MockClock): Promise<void> {
@@ -235,6 +235,19 @@ test('the start whose session id read lands last holds the reports and the tool 
     url: `${ROUTER}/v0/companion/allowance?session_id=session-a`,
     headers: { authorization: 'Bearer k-a' },
   })
+})
+
+test('a start check that a later start retires during its clock read sends no GET', CONFIGURED, async ($, on) => {
+  const { clock, holdClock, router } = host(on)
+  const answer = holdClock()
+  const first = $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(router.gets).toEqual([])
+  await start($, clock)
+  answer()
+  await first
+  await clock.settle()
+  expect(router.gets).toHaveLength(1)
 })
 
 test('a start that fails while an earlier start waits at its session id read leaves the session unconfigured',

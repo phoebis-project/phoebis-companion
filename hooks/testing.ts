@@ -11,7 +11,8 @@ import type {
   PromptSubmitResult,
   RegisteredToolSpec,
 } from 'claude-code'
-import type { Engine, MockClock } from 'claude-code/testing'
+import { mock } from 'claude-code/testing'
+import type { Engine, MockClock, MockClockOptions } from 'claude-code/testing'
 import type { Identity } from '../types'
 import type { Body } from './rules'
 
@@ -382,6 +383,41 @@ function invalid(body: Record<string, unknown>): string | undefined {
     if (parked && read.park_kind === 'scheduled' && read.deadline !== undefined) return 'invalid_event'
   }
   return undefined
+}
+
+/**
+ * Starts the mock clock with a hold on its reads. `holdClock()` holds the next `$.clock.now()` and answers the
+ * function that lets it answer, which throws where the read it holds never started.
+ */
+export function heldClock(on: On, options?: MockClockOptions): { clock: MockClock; holdClock: () => () => void } {
+  type Hold = { started: boolean; answered: Promise<void> }
+  let hold: Hold | undefined
+  // The mock clock registers its hooks on the `on` that it is handed. A second hook on `clock.now` cannot stand beside
+  // it, so each registration goes on to the test's `on` behind a wrapper that waits where a read is held.
+  const wrapping = ((...registration: unknown[]) => {
+    const hook = registration.pop() as (...args: unknown[]) => unknown
+    const wrapped = async (...args: unknown[]): Promise<unknown> => {
+      const held = hold
+      if (held !== undefined && (args[2] as { event?: string } | undefined)?.event === 'clock.now') {
+        hold = undefined
+        held.started = true
+        await held.answered
+      }
+      return hook(...args)
+    }
+    return (on as unknown as (...args: unknown[]) => unknown)(...registration, wrapped)
+  }) as unknown as On
+  const clock = mock.clock(wrapping, options)
+  const holdClock = (): (() => void) => {
+    let answer = (): void => undefined
+    const held: Hold = { started: false, answered: new Promise<void>((resolve) => { answer = resolve }) }
+    hold = held
+    return () => {
+      if (!held.started) throw new Error('the held clock read never started')
+      answer()
+    }
+  }
+  return { clock, holdClock }
 }
 
 export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}): FakeRouter {

@@ -53,8 +53,8 @@ const DESCRIPTION = [
 type Fetched = { status: number; text: string } | { failure: string }
 
 /**
- * What the start check does with the answer, or `stale` when a later start began while its GET or its registration was
- * out.
+ * What the start check does with the answer, or `stale` when a later start began while its clock read, its GET or its
+ * registration was out.
  */
 type StartOutcome = 'register' | 'not_permitted' | 'refused' | 'stale' | 'unreachable'
 
@@ -163,8 +163,8 @@ async function registerTool($: EngineInterface): Promise<boolean> {
 }
 
 /**
- * Makes every start check whose GET or registration is still out stale, and keeps a pending call's answer out of the
- * cache.
+ * Makes every start check whose clock read, GET or registration is still out stale, and keeps a pending call's answer
+ * out of the cache.
  */
 export function retireStarts(): void {
   generation += 1
@@ -172,11 +172,11 @@ export function retireStarts(): void {
 
 /**
  * The start check: the cache cleared, one GET bounded by WAIT_MS, the transcript or debug line with its toast, and the
- * tool's registration on every outcome but a refused key and a withheld permission. A check whose GET a later start
- * overtook answers `stale` and does nothing after the GET. A refused key calls `clear` ahead of its line, so no earlier
- * start installs its settings between the two. The line of an unreachable router goes out behind the registration,
- * whose answer picks its tail, and a check that a later start overtook during the registration answers `stale` and
- * tells no line.
+ * tool's registration on every outcome but a refused key and a withheld permission. A check that a later start retired
+ * while it read the clock answers `stale` and sends no GET. A check whose GET a later start overtook answers `stale`
+ * and does nothing after the GET. A refused key calls `clear` ahead of its line, so no earlier start installs its
+ * settings between the two. The line of an unreachable router goes out behind the registration, whose answer picks its
+ * tail, and a check that a later start overtook during the registration answers `stale` and tells no line.
  */
 export async function startCheck($: EngineInterface, settings: Settings, sessionId: string,
   tell: (line: string) => void, clear: () => void): Promise<StartOutcome> {
@@ -185,6 +185,9 @@ export async function startCheck($: EngineInterface, settings: Settings, session
   const sent = generation
   cache = undefined
   const now = await $.clock.now()
+  // A later start can begin while the clock is read. A check that it retired sends no request, since the request would
+  // leave under settings that the later start set aside.
+  if (sent !== generation) return 'stale'
   const fetched = await fetchWithin($, settings, sessionId)
   if (sent !== generation) return 'stale'
   const body = allowanceOf(fetched)
