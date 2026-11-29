@@ -54,7 +54,17 @@ import {
   samePark,
 } from './rules'
 import type { AgentRecord, Body, Cron, Park, Report } from './rules'
-import { bearer, errorText, guarded, limitWait, noAnswerWithin, parsed, redactSecrets, say } from './settings'
+import {
+  answerWithin,
+  bearer,
+  errorText,
+  guarded,
+  limitWait,
+  noAnswerWithin,
+  parsed,
+  redactSecrets,
+  say,
+} from './settings'
 import type { FactOptions, Settings } from './settings'
 
 const MAIN = 'main'
@@ -386,6 +396,10 @@ function wireOf(agentId: string): string {
   return agentId
 }
 
+function parentOf(info: AgentInfo): string {
+  return info.parentId === undefined ? MAIN : wireOf(info.parentId)
+}
+
 // A respawn under a name is a new run at the same address, so the earlier run's record ends first: the router reads
 // its release ahead of the new run's start, and the new run holds nothing that the earlier one left open. A parent that
 // both runs share keeps the address in its open set, so it stays parked on the address through the move.
@@ -400,6 +414,19 @@ function giveAddress(address: string, clientId: string, parent: string | undefin
   model.given.set(address, order)
 }
 
+// Parents first, so a child listed ahead of its parent still joins the parent's open set. Each step takes the first
+// entry whose parent no remaining entry is, or the first entry where a cycle leaves none.
+function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo): T[] {
+  const waiting = [...entries]
+  const ordered: T[] = []
+  while (waiting.length > 0) {
+    const at = waiting.findIndex((entry) =>
+      !waiting.some((other) => infoOf(other).id === (infoOf(entry).parentId ?? MAIN)))
+    ordered.push(...waiting.splice(at < 0 ? 0 : at, 1))
+  }
+  return ordered
+}
+
 // A read of the client's list hands each teammate's address to a row. A row takes an address that another client id
 // holds only while the row is live and the holder's row ended or left the list, since a respawn under the name keeps
 // the address and an ended teammate's row can stay listed for seconds beside the new run's. A holder that only its
@@ -411,11 +438,8 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
   const arrived = ++model.order
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
-  const waiting = [...rows]
-  while (waiting.length > 0) {
-    const at = waiting.findIndex((info) => !waiting.some((other) => other.id === (info.parentId ?? MAIN)))
-    const [row] = waiting.splice(at < 0 ? 0 : at, 1)
-    if (row === undefined) break
+  if (!rows.some((row) => row.teammateId !== undefined)) return
+  for (const row of parentsFirst(rows, (row) => row)) {
     const address = row.teammateId
     if (address === undefined) continue
     const holder = model.addresses.get(address)
@@ -435,7 +459,7 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
     }
     // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
     // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
-    giveAddress(address, row.id, row.parentId === undefined ? MAIN : wireOf(row.parentId), arrived)
+    giveAddress(address, row.id, parentOf(row), arrived)
     adopt(address, row, 'busy')
     report(address, 'busy')
   }
@@ -462,8 +486,8 @@ function rowsByWire(rows: AgentInfo[], order: number): Map<string, AgentInfo> {
 
 // A live agent the mod meets first in the client's list or the router's answer (one that ran before this load, or one
 // resumed after its release) joins its parent's open set, so the parent stays parked on it until it ends.
-function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): void {
-  const parent = info.parentId === undefined ? MAIN : wireOf(info.parentId)
+function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): AgentRecord {
+  const parent = parentOf(info)
   const agent = freshRecord(agentId, state, parent)
   agentListed(agentId, info)
   model.released.delete(agentId)
@@ -471,6 +495,7 @@ function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): v
   model.agents.set(agentId, agent)
   const owner = model.agents.get(parent)
   if (owner !== undefined) change(owner, () => owner.open.set(agentId, { id: agentId, kind: 'subagent' }))
+  return agent
 }
 
 // The agent an event of this loop counts for, once the mod has judged the loop.
@@ -497,8 +522,7 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
     return { agentId: id, heldBy: model.addresses.get(id) }
   }
   const record = session
-  const order = ++model.order
-  const listed = await agentList($)
+  const { order, rows: listed } = await agentList($)
   // The list answers for the session that asked. Under a session a clear or a resume put in its place, an adoption
   // would start the earlier session's agent on the router, so the event counts for no agent.
   if (session !== record) return undefined
@@ -643,8 +667,7 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   // while the read is out. A loop that the mod does not know keeps its judgment for a read that answers.
   const ended = model.agents.get(wireOf(clientId))
   const record = session
-  const order = ++model.order
-  const listed = await agentList($)
+  const { order, rows: listed } = await agentList($)
   // The list answers for the session that asked. Under a session that a clear or a resume put in its place, the answer
   // would move that session's addresses and end its turns.
   if (session !== record) return
@@ -683,8 +706,7 @@ async function reconcile($: EngineInterface): Promise<void> {
   // not in it, and a session replaced meanwhile is not the one it describes.
   const record = session
   const candidates = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
-  const order = ++model.order
-  const rows = await agentList($)
+  const { order, rows } = await agentList($)
   // An unreadable list judges nothing, so each agent stays as held until a later tick reads the list.
   if (rows === undefined || session !== record) return
   const listed = rowsByWire(rows, order)
@@ -756,16 +778,10 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
       session?.announced.delete(id)
     }
   }
-  // Parents first, so a child the answer lists before its parent still joins the parent's open set.
   const resting: AgentRecord[] = []
-  while (live.length > 0) {
-    const at = live.findIndex(({ info }) => !live.some((other) => other.info.id === (info.parentId ?? MAIN)))
-    const [next] = live.splice(at < 0 ? 0 : at, 1)
-    if (next === undefined) break
+  for (const next of parentsFirst(live, (entry) => entry.info)) {
     if (next.info.status === 'idle') {
-      adopt(next.id, next.info, 'idle')
-      const agent = model.agents.get(next.id)
-      if (agent !== undefined) resting.push(agent)
+      resting.push(adopt(next.id, next.info, 'idle'))
       continue
     }
     adopt(next.id, next.info, 'busy')
@@ -788,17 +804,12 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
 }
 
 function limitedRead<T>($: EngineInterface, call: () => Promise<T>): Promise<T | undefined> {
-  return guarded(async () => {
-    const read = call()
-    // The race is the one reader of the call, so an answer behind the limit reaches no caller. A rejection behind the
-    // limit is dropped on purpose: the race already holds it, and this handler says so at the call.
-    read.catch(() => undefined)
-    return await Promise.race([read, limitWait($, READ_LIMIT_MS, read).then(() => undefined)])
-  })
+  return guarded(async () => await answerWithin($, READ_LIMIT_MS, call(), () => undefined))
 }
 
-function agentList($: EngineInterface): Promise<AgentInfo[] | undefined> {
-  return limitedRead($, () => $.agent.list())
+async function agentList($: EngineInterface): Promise<{ order: number; rows: AgentInfo[] | undefined }> {
+  const order = ++model.order
+  return { order, rows: await limitedRead($, () => $.agent.list()) }
 }
 
 function startReport(previousInstance?: string): Report {
@@ -868,16 +879,17 @@ function heldFor<T>(held: unknown, id: string, lists: readonly string[]): T | un
  * write answers whether the host took one, since the link withholds it for a session the host left. The limit abandons
  * a write and does not end it, so the host can land it behind a newer one. `landed` therefore runs in the handler on
  * the host's own promise, for a landing in time and for a late one alike, so the saved texts change in the order of the
- * host's answers. `late` runs behind it where the landing came behind the limit. A write that the host refuses or the
- * link withholds changes nothing, in time or late.
+ * host's answers. Where a write that the limit abandoned has landed, the host can hold a text that is not the present
+ * snapshot's, so one more pump runs behind `landed` and writes the snapshot again. The pump's own link skips a value
+ * whose text is the saved one and writes nothing for a session that the host or the module has left. A write that the
+ * host refuses or the link withholds changes nothing, in time or late.
  */
-function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void,
-  late: () => void): Promise<void> {
+function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void): Promise<void> {
   let abandoned = false
   const answered = write.then((wrote) => {
     if (!wrote) return
     landed()
-    if (abandoned) late()
+    if (abandoned) void pump($)
   }, () => undefined)
   return Promise.race([answered, limitWait($, WRITE_LIMIT_MS, answered).then(() => {
     abandoned = true
@@ -902,20 +914,16 @@ async function writeLink($: EngineInterface): Promise<void> {
     await write()
     return true
   }
-  // Runs where a write that the limit abandoned has landed, so the host can hold a text that is not the present
-  // snapshot's, and one more pump writes the snapshot again. The pump's own link skips a value whose text is the saved
-  // one and writes nothing for a session that the host or the module has left.
-  const late = (): void => void pump($)
   const writes: Promise<void>[] = []
   if (workText !== savedModel) {
     writes.push(followWrite($, writeHere(() => $.state.set(MODEL_REF, work)), () => {
       savedModel = workText
-    }, late))
+    }))
   }
   if (setsText !== savedSets) {
     writes.push(followWrite($, writeHere(() => $.state.set(FACTS_REF, sets)), () => {
       savedSets = setsText
-    }, late))
+    }))
   }
   // Both writes are out together, so the link ends within one write limit, and a refused write of one value
   // leaves the other its time.
@@ -1053,11 +1061,7 @@ async function pump($: EngineInterface): Promise<void> {
     const body = buildBody(record, report, sentAt)
     let response: HttpResponse | undefined
     try {
-      const sent = post($, config, body)
-      // The race is the one reader of the request, so an answer behind the limit reaches no settle. A rejection
-      // behind the limit is dropped on purpose: the race already holds it, and this handler says so at the call.
-      sent.catch(() => undefined)
-      response = await Promise.race([sent, limitWait($, REQUEST_LIMIT_MS, sent).then(() => undefined)])
+      response = await answerWithin($, REQUEST_LIMIT_MS, post($, config, body), () => undefined)
       if (response === undefined) throw new Error(noAnswerWithin(REQUEST_LIMIT_MS))
     } catch (error) {
       // The client refuses a plugin's fetch inside the process when its policy check failed, and a refused host
@@ -1081,8 +1085,7 @@ async function pump($: EngineInterface): Promise<void> {
       // The registration's answer is reconciled against the client's agents, read while nothing else can be sent.
       if (report.event === 'session_start' && response?.ok === true) {
         const asked = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
-        const order = ++model.order
-        const rows = await agentList($)
+        const { order, rows } = await agentList($)
         if (rows !== undefined) listed = { rows, asked, order }
       }
     } finally {

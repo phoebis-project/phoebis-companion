@@ -168,3 +168,11 @@ export function limitWait($: EngineInterface, ms: number,
   until.then(end, end)
   return $.clock.sleep(ms, { signal: limit.signal })
 }
+
+// The race is the one reader of `call`, so an answer behind the limit reaches no caller. A rejection behind the
+// limit is dropped on purpose: the race already holds it.
+export function answerWithin<T, L>($: EngineInterface, ms: number, call: Promise<T>, onLimit: () => L):
+  Promise<T | L> {
+  call.catch(() => undefined)
+  return Promise.race([call, limitWait($, ms, call).then(onLimit)])
+}

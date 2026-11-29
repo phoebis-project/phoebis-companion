@@ -23,6 +23,7 @@ concurrency:
 env:
   CATALOG_FILE: repos/phoebis-project/phoebis-marketplace/contents/.claude-plugin/marketplace.json
   ENTRY: phoebis-companion
+  VERSION_CORE: '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 jobs:
   guard:
     runs-on: ubuntu-24.04
@@ -51,7 +52,7 @@ jobs:
           # release form. The message prints no part of the value, since a value of two lines can hold a line that the
           # runner reads as a command.
           part='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
-          form="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$part(\.$part)*)?\$"
+          form="^$VERSION_CORE(-$part(\.$part)*)?\$"
           [[ "$version" =~ $form ]] \
             || { echo ".claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
           # The description goes into an output too, so on each event it is one line that is not empty and a JSON
@@ -174,7 +175,7 @@ jobs:
           # The ref is compared, ranked and printed below, so it is the version of a full release, or empty as ahead of
           # the first release. The test reads the whole value, where a grep would pass a value of two lines for its one
           # line of the form, and the message prints no part of it.
-          full='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          full="^$VERSION_CORE\$"
           [ -z "$ref" ] || [[ "$ref" =~ $full ]] \
             || { echo "the catalog's entry '$ENTRY' names a ref that is no full version"; exit 1; }
           # A version with a suffix is a prerelease, whose release leaves the catalog where it is. sort -V ranks it
@@ -212,7 +213,6 @@ jobs:
           # The job's own token reads this repository. The App's token above stays with the write alone.
           JOB_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ github.event.release.id }}
-          TAG: ${{ needs.guard.outputs.version }}
         run: |
           # The entry names a tag, and a release or its tag can change behind the event while the job waits. So both
           # are read again here, and the step writes nothing where one differs from the publication. No line prints a
@@ -230,5 +230,5 @@ jobs:
           [ "$(jq -r '.sha // empty' <<< "$tagged")" = "$GITHUB_SHA" ] \
             || { echo "the tag '$EVENT_TAG' no longer names the commit of this run"; exit 1; }
           gh api -X PUT "$CATALOG_FILE" \
-            -f branch=main -f message="Name $ENTRY $TAG" -f content="$(base64 -w 0 new.json)" \
+            -f branch=main -f message="Name $ENTRY $EVENT_TAG" -f content="$(base64 -w 0 new.json)" \
             -f sha="$BLOB" > /dev/null

@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { bearer, errorText, limitWait, noAnswerWithin, parsed, redactSecrets, say } from './settings'
+import { answerWithin, bearer, errorText, noAnswerWithin, parsed, redactSecrets, say } from './settings'
 import type { Settings } from './settings'
 
 // The start check and the allowance tool: one GET of the allowance route at session start settles whether a router
@@ -93,11 +93,8 @@ async function fetchAllowance($: EngineInterface, settings: Settings, sessionId:
 
 /** The GET bounded by WAIT_MS: its answer, or a failure when the wait ends first and the answer is dropped. */
 function fetchWithin($: EngineInterface, settings: Settings, sessionId: string): Promise<Fetched> {
-  const fetched = fetchAllowance($, settings, sessionId)
-  return Promise.race([
-    fetched,
-    limitWait($, WAIT_MS, fetched).then((): Fetched => ({ failure: noAnswerWithin(WAIT_MS) })),
-  ])
+  return answerWithin($, WAIT_MS, fetchAllowance($, settings, sessionId),
+    (): Fetched => ({ failure: noAnswerWithin(WAIT_MS) }))
 }
 
 /** The body of a `200` that is the allowance, which is the one answer the cache may hold. */
