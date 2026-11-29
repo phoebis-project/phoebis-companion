@@ -96,6 +96,13 @@ jobs:
     # reads either.
     environment: catalog
     runs-on: ubuntu-24.04
+    # A job of the group waits for the one ahead of it and then reads the file that it wrote, so of two releases at one
+    # time the higher one writes and the lower one, where it comes second, stops at the check that the catalog moves
+    # forward alone. A group holds one waiting job, and a newer job takes its place, so the group carries the event's
+    # name and a dry run's job never takes the place of a release's job that waits.
+    concurrency:
+      group: catalog-${{ github.event_name }}
+      cancel-in-progress: false
     env:
       # A step's condition cannot read a secret, so the job states once for each half of the credential whether it is
       # set.
