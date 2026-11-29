@@ -91,10 +91,11 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
    earlier line takes no user back. Where GitHub cancels a release's job `catalog`, run that job again, and it then
    writes where the release's version is higher than the one that the catalog names.
 
-No step by hand follows a release: the catalog names the release once its run ends, and a checkout of the catalog takes
-the workflow's commit with a fast-forward pull. A release whose run fails for a reason in its commit keeps its tag on
-that commit, and the correction ships as the next patch version, whether or not the run wrote the catalog. The
-repository is public, so GitHub serves the tag and its source archive from the publication on, and a reader who took
-them keeps that tree under the version. Where the failed run wrote nothing, the catalog keeps naming the release ahead
-of it until the run of the next patch version writes. A change that a user sees writes its entry under `## Unreleased`,
-the first section of the [changelog](changelog.md), and step 1 renames that heading to the version.
+No step by hand follows a release but the one of step 5 for a cancelled job `catalog`: the catalog names the release
+once its run ends, and a checkout of the catalog takes the workflow's commit with a fast-forward pull. A release whose
+run fails for a reason in its commit keeps its tag on that commit, and the correction ships as the next patch version,
+whether or not the run wrote the catalog. The repository is public, so GitHub serves the tag and its source archive from
+the publication on, and a reader who took them keeps that tree under the version. Where the failed run wrote nothing,
+the catalog keeps naming the release ahead of it until the run of the next patch version writes. A change that a user
+sees writes its entry under `## Unreleased`, the first section of the [changelog](changelog.md), and step 1 renames that
+heading to the version.
