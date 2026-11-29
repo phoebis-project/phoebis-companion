@@ -68,18 +68,19 @@ and on a pull request that touches a file the guard reads (`.claude-plugin/plugi
 5. The workflow's guard refuses the release when the manifest states no version
    (`.claude-plugin/plugin.json states no version`) or states one that is not `X.Y.Z` or `X.Y.Z-suffix`, which holds for
    a number with a leading zero, for an empty part of a suffix and for a line break at the value's end too
-   (`.claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix`), when the tag has another form
-   (`release tag '{TAG}' is not X.Y.Z or X.Y.Z-suffix`), when it differs from the manifest's version
-   (`release tag '{TAG}' differs from the version '{version}' in .claude-plugin/plugin.json`), or when it has no section
-   in the changelog (`docs/site/changelog.md has no '## {TAG}' section for this release`). On a dispatch and on a pull
-   request the guard reads the manifest's version in the place of a tag
+   (`.claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix`), when the manifest's description is
+   no text, is empty or holds more than one line (`.claude-plugin/plugin.json states no description of one line`), when
+   the tag has another form (`release tag '{TAG}' is not X.Y.Z or X.Y.Z-suffix`), when it differs from the manifest's
+   version (`release tag '{TAG}' differs from the version '{version}' in .claude-plugin/plugin.json`), or when it has no
+   section in the changelog (`docs/site/changelog.md has no '## {TAG}' section for this release`). On a dispatch and on
+   a pull request the guard reads the manifest's version in the place of a tag
    (`docs/site/changelog.md has no '## {version}' section for the manifest's version`). Behind the guard a full release
    writes the entry: the job `catalog` sets the entry's source to the companion's `https://` address with the tag as its
-   `ref` and the tagged commit as its `sha`, in one commit on the catalog's `main` with the message
-   `Name phoebis-companion X.Y.Z`. A prerelease, which is a tag with a suffix or a release that GitHub marks as one,
-   writes nothing. A release whose version is not higher than the one that the catalog names is refused
-   (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release cut from an
-   earlier line takes no user back.
+   `ref` and the tagged commit as its `sha`, and the entry's description to the manifest's, in one commit on the
+   catalog's `main` with the message `Name phoebis-companion X.Y.Z`. A prerelease, which is a tag with a suffix or a
+   release that GitHub marks as one, writes nothing. A release whose version is not higher than the one that the catalog
+   names is refused (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release
+   cut from an earlier line takes no user back.
 
 No step by hand follows a release: the catalog names the release once its run ends, and a checkout of the catalog takes
 the workflow's commit with a fast-forward pull. A release whose run fails for a reason in its commit is deleted with its
