@@ -151,8 +151,9 @@ type Model = {
   // Counts the asks and the arrivals of the list reads and the spawn answers of this load, in the order in which the
   // mod asked or was answered.
   order: number
-  // The number that the counter gave to the arrival that named each address's holder last, a list answer or a spawn's
-  // answer. An address that a reload restored has none.
+  // The number that the counter gave to the arrival that gave each address to its holder last, a list answer or a
+  // spawn's answer. A list answer that lists the holder's own row and moves nothing records none, and an address that a
+  // reload restored has none.
   given: Map<string, number>
 }
 
@@ -432,9 +433,9 @@ function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo)
 // the address and an ended teammate's row can stay listed for seconds beside the new run's. A holder that only its
 // spawn answer has named yet has not left a list that lacks its row. The rows go parents first, since a move reads a
 // row's parent as an address and the parent's own row gives that address. The host answers its list reads in no stated
-// order, so a read that was asked ahead of the arrival that gave an address to its holder says nothing about that
-// holder. A number of this pass's own is no older answer, so a live row still takes the address from an ended row that
-// the same read lists ahead of it.
+// order, so a read that was asked ahead of the arrival that gave an address to its holder and that holds no row of that
+// holder says nothing about it. A read that lists the holder's own row shows whether the holder ended, whatever the
+// read's number, so a live row takes the address from an ended holder that the same read lists.
 function noteTeammates(rows: AgentInfo[], order: number): void {
   const arrived = ++model.order
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
@@ -452,7 +453,7 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
     const left = holderRow === undefined ? !model.spawnedHolders.has(holder) : ENDED.has(holderRow.status)
     if (!LIVE.has(row.status) || !left) continue
     const given = model.given.get(address)
-    if (given !== undefined && given !== arrived && given > order) continue
+    if (holderRow === undefined && given !== undefined && given > order) continue
     if (row.status === 'idle' || !model.agents.has(address)) {
       // A run at rest holds no record, so no parent keeps an entry for it, and a move with no record releases nothing.
       giveAddress(address, row.id, undefined, arrived)

@@ -2572,6 +2572,46 @@ test('a list answer asked while a teammate\'s new run spawns moves its address n
     expect(told(router).slice(before)).toEqual([])
   })
 
+test('a list answer asked ahead of its holder\'s arrival moves the address where it lists that holder ended',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The mod never met a spawn's answer under the name. A loop that the list does not name asks for the list while the
+    // earlier run is its one row, and the host holds that read.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    const landFirst = router.holdList()
+    const first = heldStep($, 'fork-1')
+    await clock.settle()
+    // The new run's call asks for the list next, and the host answers that read a second later with the rows that
+    // stand then.
+    router.delayList(1000)
+    router.answerTool(() => bash('bg-1')[1])
+    const ran = $.tool.call({ tool_use_id: 'toolu_later', ...bash('bg-1')[0], agentId: RESPAWNED } as
+      Parameters<Engine['tool']['call']>[0])
+    await clock.settle()
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    // The first read lands and gives the address to the earlier run, and the second lands behind it with that run's
+    // row ended.
+    landFirst()
+    await first
+    await clock.advance(1000)
+    await ran
+    await clock.settle()
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} parked background ${T0 + 1000 + 1800000}`,
+    ])
+  })
+
 test('a list read that moves a teammate\'s address to a run under another parent releases its earlier resting parent',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
