@@ -816,19 +816,6 @@ function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => 
   }, () => undefined)])
 }
 
-/**
- * Runs where a write of a saved value that the limit abandoned has landed. The host can now hold a text that is not
- * the present snapshot's, and one more pump writes the snapshot again. The landing acts for its own session alone,
- * since a link writes a record's values only while the host is in that record's session, so a pump started behind a
- * move of the host or of the module would write nothing of this record's. An ended session counts too, since a resume
- * of the same conversation or a reload restores what the host holds.
- */
-async function landedLate($: EngineInterface, record: SessionRecord, stale: () => boolean): Promise<void> {
-  const id = await guarded(() => $.session.id())
-  if (session !== record || id !== record.id) return
-  if (stale()) void pump($)
-}
-
 async function writeLink($: EngineInterface): Promise<void> {
   const record = session
   if (record === undefined) return
@@ -847,16 +834,20 @@ async function writeLink($: EngineInterface): Promise<void> {
     await write()
     return true
   }
+  // Runs where a write that the limit abandoned has landed, so the host can hold a text that is not the present
+  // snapshot's, and one more pump writes the snapshot again. The pump's own link skips a value whose text is the saved
+  // one and writes nothing for a session that the host or the module has left.
+  const late = (): void => void pump($)
   const writes: Promise<void>[] = []
   if (workText !== savedModel) {
     writes.push(followWrite($, writeHere(() => $.state.set(MODEL_REF, work)), () => {
       savedModel = workText
-    }, () => void landedLate($, record, () => JSON.stringify(snapshotModel(record)) !== workText)))
+    }, late))
   }
   if (setsText !== savedSets) {
     writes.push(followWrite($, writeHere(() => $.state.set(FACTS_REF, sets)), () => {
       savedSets = setsText
-    }, () => void landedLate($, record, () => JSON.stringify(savedFacts(record.id)) !== setsText)))
+    }, late))
   }
   // Both writes are out together, so the link ends within one write limit, and a refused write of one value
   // leaves the other its time.
