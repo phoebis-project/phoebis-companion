@@ -752,16 +752,19 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   })
   on('state.get', async (_$, e) => {
     router.reached.push('state.get')
+    // The host reads under the session the call was made in, as it writes, whatever id it moves to while the read is
+    // held.
+    const under = id
     if (e.key === 'model' && modelDelayMs > 0) {
       const ms = modelDelayMs
       modelDelayMs = 0
       await clock.sleep(ms)
     }
     if (e.key !== 'identity') {
-      const own = valuesOf(id)
+      const own = valuesOf(under)
       return { value: { value: own.get(e.key), version: own.has(e.key) ? 1 : 0 } }
     }
-    return { value: { value: identities.get(id), version: identities.has(id) ? stateVersion : 0 } }
+    return { value: { value: identities.get(under), version: identities.has(under) ? stateVersion : 0 } }
   })
   on('state.set', (_$, e) => {
     router.reached.push('state.set')

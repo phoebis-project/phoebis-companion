@@ -790,9 +790,13 @@ test('a report the router refuses with a 400 or a 413 is dropped with one debug 
 })
 
 test('the test router takes a state report whose wake time is null outside a park', CONFIGURED, async ($, on) => {
-  const { router } = host(on)
-  const body = { protocol: 1, event: 'state', session_id: 'session-a', instance_id: 'instance-a', sequence: 1,
-    agent_id: 'main', state: 'busy', wake_at: null }
+  const { clock, router } = host(on)
+  // The router takes a state report of a registered instance alone, behind the registration's sequence and with the
+  // agent's generation, so the case registers first and the null is the one member it asks about.
+  await start($, clock)
+  const registration = nth(router.requests, 0)
+  const body = { protocol: 1, event: 'state', session_id: 'session-a', instance_id: registration.instance_id,
+    sequence: registration.sequence + 1, agent_id: 'main', state: 'busy', request_generation: 1, wake_at: null }
   const answer = await router.post(body)
   expect(answer.status).toBe(200)
   expect(router.refusals).toEqual([])
