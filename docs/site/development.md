@@ -66,9 +66,10 @@ and on a pull request that touches a file the guard reads (`.claude-plugin/plugi
 4. Create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the commit that the dry run proved, with the
    version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the workflow.
 5. The workflow's guard refuses the release when the manifest states no version
-   (`.claude-plugin/plugin.json states no version`) or states one that is not `X.Y.Z` or `X.Y.Z-suffix`, a number with a
-   leading zero included (`.claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix`), when the tag
-   has another form (`release tag '{TAG}' is not X.Y.Z or X.Y.Z-suffix`), when it differs from the manifest's version
+   (`.claude-plugin/plugin.json states no version`) or states one that is not `X.Y.Z` or `X.Y.Z-suffix`, which holds for
+   a number with a leading zero, for an empty part of a suffix and for a line break at the value's end too
+   (`.claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix`), when the tag has another form
+   (`release tag '{TAG}' is not X.Y.Z or X.Y.Z-suffix`), when it differs from the manifest's version
    (`release tag '{TAG}' differs from the version '{version}' in .claude-plugin/plugin.json`), or when it has no section
    in the changelog (`docs/site/changelog.md has no '## {TAG}' section for this release`). On a dispatch and on a pull
    request the guard reads the manifest's version in the place of a tag

@@ -37,12 +37,20 @@ jobs:
           PRERELEASE: ${{ github.event.release.prerelease }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          version=$(jq -r '.version // empty' .claude-plugin/plugin.json)
+          # Bash drops a null character from a command substitution, so jq looks for one while the value is still
+          # JSON.
+          jq -e '(.version | tostring | explode | index(0)) == null' .claude-plugin/plugin.json > /dev/null \
+            || { echo ".claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
+          # The marker keeps each character of the value's end, which a command substitution alone drops, so a version
+          # that ends in a line break fails the form below.
+          version=$(jq -j '(.version // empty), "x"' .claude-plugin/plugin.json)
+          version=${version%x}
           [ -n "$version" ] || { echo ".claude-plugin/plugin.json states no version"; exit 1; }
           # The version goes into the outputs and into the heading's text below, so on each event it is one line in the
           # release form. The message prints no part of the value, since a value of two lines can hold a line that the
           # runner reads as a command.
-          form='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+          part='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          form="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$part(\.$part)*)?\$"
           [[ "$version" =~ $form ]] \
             || { echo ".claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
           # The heading is compared as fixed text and never as a pattern: a line matches where it is the heading or
@@ -53,7 +61,7 @@ jobs:
           }
           full=false
           if [ "$EVENT" = release ]; then
-            printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' \
+            [[ "$TAG" =~ $form ]] \
               || { echo "release tag '$TAG' is not X.Y.Z or X.Y.Z-suffix"; exit 1; }
             # Claude Code takes a plugin's version from the manifest, so under a tag that differs an installed user
             # would stay on the earlier copy.
