@@ -9,7 +9,7 @@ import runE from './fixtures/run-e'
 import runH from './fixtures/run-h'
 import { commandDeadline, isRealPrompt, nextFireAt, parkOf } from './rules'
 import type { AgentRecord, Body, Cron } from './rules'
-import { fakeRouter, LEASE_MS, replay } from './testing'
+import { fakeRouter, heldClock, LEASE_MS, replay } from './testing'
 import type { FakeRouter, Reply } from './testing'
 
 const CONFIGURED = { options: { management_url: 'http://127.0.0.1:1' } }
@@ -1966,6 +1966,119 @@ test('a list read before a spawn answered leaves the address with the spawn\'s c
       `state ${ADDRESS} released`,
       `agent_start ${ADDRESS}`,
     ])
+  })
+
+// A tool call that the host holds open, with the function that lands its result.
+function heldCall($: Engine, router: FakeRouter, input: Record<string, unknown>, result: unknown):
+  { land: () => void; ran: Promise<unknown> } {
+  let give: (value: unknown) => void = () => undefined
+  router.answerTool(() => new Promise((resolve) => {
+    give = resolve
+  }))
+  const ran = $.tool.call({ tool_use_id: 'toolu_held', ...input } as Parameters<Engine['tool']['call']>[0])
+  return { land: () => give(result), ran }
+}
+
+test('a background command of a teammate\'s call that returns behind a new run under the name is not the new run\'s',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    const { land, ran } = heldCall($, router, { ...bash('bg-1')[0], agentId: TEAMMATE }, bash('bg-1')[1])
+    await clock.settle()
+    // The client starts a new run under the name while the earlier run's call is out.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    land()
+    await ran
+    await clock.settle()
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} released`,
+    ])
+  })
+
+test('a background command of a subagent\'s call that returns after a tick released it and a step adopted it again ' +
+  'parks it', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  await spawn($, clock)
+  const { land, ran } = heldCall($, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+  await clock.settle()
+  // A tick reads a list without the subagent and releases it, and a step of its loop adopts it again.
+  router.setAgents([])
+  await clock.advance(25000)
+  router.setAgents([{ id: 'agent-1', status: 'running' }])
+  await step($, clock, 'agent-1')
+  land()
+  await ran
+  await clock.settle()
+  await complete($, clock, 'agent-1')
+  expect(states(router).at(-1)).toBe(`state agent-1 parked background ${T0 + 25000 + 1800000}`)
+})
+
+test('a background command of a teammate\'s call whose result is filed while a new run takes the name ' +
+  'is not the new run\'s', CONFIGURED, async ($, on) => {
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  const { clock, holdClock } = heldClock(on, { now: T0 })
+  const router = fakeRouter(on, clock, { id: 'session-a' })
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock)
+  const { land, ran } = heldCall($, router, { ...bash('bg-1')[0], agentId: TEAMMATE }, bash('bg-1')[1])
+  await clock.settle()
+  const answer = holdClock()
+  land()
+  await clock.settle()
+  // The client starts a new run under the name while the mod reads the clock to file the result.
+  router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+  await spawn($, clock)
+  answer()
+  await ran
+  await clock.settle()
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+  await complete($, clock, RESPAWNED)
+  expect(told(router)).toEqual([
+    'session_start',
+    'activity main prompt',
+    `agent_start ${ADDRESS}`,
+    `state ${ADDRESS} released`,
+    `agent_start ${ADDRESS}`,
+    `state ${ADDRESS} released`,
+  ])
+})
+
+test('a cron that a teammate\'s call creates while a new run takes the name stays the session\'s', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on, local(14, 10, 3))
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    const { land, ran } = heldCall($, router,
+      { tool: 'CronCreate', cron: '*/5 * * * *', prompt: 'tick', agentId: TEAMMATE },
+      { id: '00000000', humanSchedule: 'Every 5 minutes', recurring: true })
+    await clock.settle()
+    // The client starts a new run under the name while the earlier run's call is out.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    land()
+    await ran
+    await clock.settle()
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    await complete($, clock)
+    expect(states(router).at(-1)).toBe(`state main parked scheduled ${local(14, 10, 7, 45)}`)
   })
 
 test('an unknown_agent answer takes the agent out of the announced set so its next report announces it again',

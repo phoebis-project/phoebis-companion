@@ -10,6 +10,8 @@ version in the plugin's manifest.
   binds it.
 - A reload keeps its instance for the newest 64 client processes of a user. Earlier versions keep it for eight.
 - With Agent reports on, a teammate that Claude Code renamed shows its own name from its first report.
+- With agent teams, a background command that a teammate's call starts no longer counts for a new teammate that took the
+  name while the call ran.
 
 ## 0.1.0
 

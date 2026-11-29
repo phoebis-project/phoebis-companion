@@ -56,7 +56,8 @@ refuses, or does not answer within 5 seconds, sends no heartbeat, and the mod re
 later. The agent list describes the agents the mod held when it asked for it, so a subagent spawned while the answer was
 out is judged at the next heartbeat, and an answer that arrives after a `/clear` or a `/resume` replaced the session is
 dropped. A tool result or a spawn answer that lands after such a replacement is dropped the same way: the work belongs
-to the session that started it.
+to the session that started it. A tool result of a teammate's call that returns after another run took the teammate's
+name joins no open set.
 
 The mod writes its tracked work, each agent's open set, the session's crons, the subagents it released and those the
 router last named released, to the plugin's host state whenever it changes. A write that the host refuses, or does not

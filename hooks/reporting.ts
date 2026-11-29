@@ -452,11 +452,19 @@ function holder(agentId: string | undefined): string | undefined {
   return model.agents.has(host) ? host : MAIN
 }
 
+// The agent that an event counts for, with the client id that held its id as an address in the step that named the
+// agent, since a spawn's answer or a list read can move the address before the caller resumes. An id that is no
+// address has no holder.
+type Counted = { agentId: string; heldBy: string | undefined }
+
 // Judges a loop the mod meets first. An agent the client lists is adopted, and a loop it never names (a workflow's
 // agent, one of the engine's forks) counts for main and never becomes a router agent, so no tick releases it.
-async function attribute($: EngineInterface, agentId: string | undefined): Promise<string | undefined> {
+async function attribute($: EngineInterface, agentId: string | undefined): Promise<Counted | undefined> {
   const held = holder(agentId)
-  if (held !== undefined || agentId === undefined) return held ?? MAIN
+  if (held !== undefined || agentId === undefined) {
+    const id = held ?? MAIN
+    return { agentId: id, heldBy: model.addresses.get(id) }
+  }
   const record = session
   const listed = await agentList($)
   // The list answers for the session that asked. Under a session a clear or a resume put in its place, an adoption
@@ -469,11 +477,11 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
     // Another event of this loop, or its spawn's answer, can have made the record while this read was out, and that
     // record keeps its open set.
     if (wire !== undefined && !model.agents.has(wire)) adopt(wire, info, 'idle')
-    return wire
+    return wire === undefined ? undefined : { agentId: wire, heldBy: model.addresses.get(wire) }
   }
   // An unreadable list judges nothing, so the loop's next event asks again.
   if (listed !== undefined) model.unlisted.set(agentId, MAIN)
-  return MAIN
+  return { agentId: MAIN, heldBy: model.addresses.get(MAIN) }
 }
 
 // The task registry the client attaches to a stop event. An open command the registry no longer runs has ended,
@@ -514,7 +522,8 @@ function fired(now: number): void {
 // The event's members are read as the engine declares them. The result is what `next(e)` resolved to, which another
 // plugin's hook can shape, so its members go through `field`: a typed read throws on a result that is null or
 // undefined, and the throw skips the rest of the mod's step for a call that ran.
-async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallInput>, result: unknown): Promise<void> {
+async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallInput>, result: unknown,
+  startedBy: string | undefined): Promise<void> {
   switch (e.tool) {
     case 'Bash': {
       const task = field(result, 'backgroundTaskId')
@@ -522,6 +531,8 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       const now = await $.clock.now()
       const owner = model.agents.get(agentId)
       if (owner === undefined) return
+      // A new run under a teammate's name takes the address, and the earlier run's command is not its work.
+      if (model.addresses.get(agentId) !== startedBy) return
       const timeout = e.timeout
       const deadline = commandDeadline(now, typeof timeout === 'number' ? timeout : undefined, bashBounds)
       change(owner, () => owner.open.set(task, { id: task, kind: 'command', deadline }))
@@ -1563,7 +1574,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
 
   on('turn.step', async function* ($, e, next) {
     if (live()) {
-      const agentId = await attribute($, e.agentId)
+      const agentId = (await attribute($, e.agentId))?.agentId
       if (agentId !== undefined) {
         // Only a loop's own step starts its agent's turn: a fork working for main neither starts nor ends main's.
         if (agentId === (e.agentId === undefined ? MAIN : wireOf(e.agentId))) model.turning.add(agentId)
@@ -1579,18 +1590,18 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   on('tool.call', async ($, e, next) => {
     // A call another plugin raised is not the model's work, though what it starts belongs to the session.
     const raised = next.origin.plugin !== 'engine'
-    let agentId: string | undefined = MAIN
+    let counted: Counted | undefined = { agentId: MAIN, heldBy: undefined }
     if (live()) {
-      agentId = await attribute($, e.agentId)
-      if (!raised && agentId !== undefined) busy(agentId)
+      counted = await attribute($, e.agentId)
+      if (!raised && counted !== undefined) busy(counted.agentId)
       void pump($)
     }
     // A clear or a resume while the tool runs replaces the session, and the result then belongs to the one that
     // started it, not to the session reporting now.
     const record = session
     const r = await next(e)
-    if (live() && session === record && r.deny === undefined && agentId !== undefined) {
-      await toolRan($, agentId, e, r.result)
+    if (live() && session === record && r.deny === undefined && counted !== undefined) {
+      await toolRan($, counted.agentId, e, r.result, counted.heldBy)
       void pump($)
     }
     return r
