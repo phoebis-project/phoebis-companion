@@ -140,6 +140,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.sha }}
           TAG: ${{ needs.guard.outputs.version }}
+          # The run's own repository, so a rename or a transfer of it needs no edit here.
+          URL: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           entry=".plugins[] | select(.name == \"$ENTRY\")"
           jq -e "[$entry] | length == 1" old.json > /dev/null \
@@ -171,8 +173,7 @@ jobs:
             exit 0
           fi
           # The https address clones with no GitHub SSH key, and sha holds an install on the tagged commit.
-          jq --arg ref "$TAG" --arg sha "$SHA" \
-            --arg url https://github.com/phoebis-project/phoebis-companion.git \
+          jq --arg ref "$TAG" --arg sha "$SHA" --arg url "$URL" \
             "($entry | .source) = {source: \"url\", url: \$url, ref: \$ref, sha: \$sha}" old.json > new.json
           jq -c "$entry | .source" new.json
           [ "$EVENT" = release ] && echo "write=true" >> "$GITHUB_OUTPUT"
