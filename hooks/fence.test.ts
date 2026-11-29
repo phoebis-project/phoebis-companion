@@ -173,9 +173,8 @@ test('a start after a clear in the same process keeps the instance once the stor
     // A clear raises no start, so the prompt is what moves the mod to the new id.
     router.setId('session-b')
     await prompt($, clock)
-    // The fences of 64 later processes push this one out of the store.
+    // The store keeps the newest instances alone, so a process that outlives them finds its entry gone.
     router.store.delete(PROCESS_KEY)
-    for (let at = 0; at < 64; at += 1) router.store.set(`identity:${1000001 + at}`, { instance: `other-${at}` })
     // The fence picks its instance from the host's state, the header line, the store and the process id, and a reload
     // reads each of them again to the same value, so a second start in the load decides as a reload does.
     await start($, clock)

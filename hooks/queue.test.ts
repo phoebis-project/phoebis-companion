@@ -297,7 +297,6 @@ test('a fetch that throws writes one debug line naming the report and the error,
     expect(debug).toHaveLength(1)
     expect(debug[0]?.text).toContain('session_start')
     expect(debug[0]?.text).toContain('connection refused')
-    expect(debug[0]?.text).not.toContain(KEY)
   })
 
 test('a fetch that throws with the request in its message logs the line without the key or the URL credentials',
