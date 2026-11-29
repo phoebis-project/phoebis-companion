@@ -579,14 +579,17 @@ function fired(now: number): void {
 
 // The event's members are read as the engine declares them. The result is what `next(e)` resolved to, which another
 // plugin's hook can shape, so its members go through `field`: a typed read throws on a result that is null or
-// undefined, and the throw skips the rest of the mod's step for a call that ran.
+// undefined, and the throw skips the rest of the mod's step for a call that ran. `record` is the session that started
+// the call: a clear or a resume can put another session in place while an arm reads the clock, and the work belongs to
+// the session that started it.
 async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallInput>, result: unknown,
-  startedBy: string | undefined): Promise<void> {
+  startedBy: string | undefined, record: SessionRecord | undefined): Promise<void> {
   switch (e.tool) {
     case 'Bash': {
       const task = field(result, 'backgroundTaskId')
       if (typeof task !== 'string') return
       const now = await $.clock.now()
+      if (session !== record) return
       const owner = model.agents.get(agentId)
       if (owner === undefined) return
       // A new run under a teammate's name takes the address, and the earlier run's command is not its work.
@@ -604,6 +607,7 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       if (typeof id !== 'string' || typeof expression !== 'string') return
       const repeats = typeof recurring === 'boolean' ? recurring : true
       const now = await $.clock.now()
+      if (session !== record) return
       const wakeAt = nextFireAt(expression, now, id, repeats)
       if (wakeAt === undefined) return
       const cron: Cron = { id, wakeAt, recurring: repeats, expression, createdAt: now }
@@ -616,6 +620,7 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       const delay = field(result, 'clampedDelaySeconds')
       if (!stop && typeof wakeAt !== 'number') return
       const now = await $.clock.now()
+      if (session !== record) return
       change(mainAgent(), () => {
         // The client cancels every pending wakeup when the model reschedules the loop or stops it.
         for (const id of [...model.crons.keys()]) if (id.startsWith(WAKEUP)) model.crons.delete(id)
@@ -1664,7 +1669,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const record = session
     const r = await next(e)
     if (live() && session === record && r.deny === undefined && counted !== undefined) {
-      await toolRan($, counted.agentId, e, r.result, counted.heldBy)
+      await toolRan($, counted.agentId, e, r.result, counted.heldBy, record)
       void pump($)
     }
     return r

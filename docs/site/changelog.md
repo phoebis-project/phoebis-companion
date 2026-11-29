@@ -19,6 +19,9 @@ version in the plugin's manifest.
   parked on it, where that parent was reported as released.
 - With agent teams, a late answer of the client's agent list no longer reports a teammate as released that was started
   again under its name.
+- A tool result that the mod is filing when a `/clear` or a `/resume` puts another session in place is dropped. The new
+  session's main agent no longer parks on the earlier session's background command, cron or wakeup, and its own wakeup
+  stays.
 
 ## 0.1.0
 

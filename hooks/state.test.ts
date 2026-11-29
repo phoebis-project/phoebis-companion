@@ -2733,6 +2733,62 @@ test('a tool result or a spawn that lands after a clear replaced the session is 
     expect(under(router, 'session-b')).toEqual(['session_start', 'activity main prompt', 'state main idle'])
   })
 
+// A call of session-a's main whose result the mod files behind a clock read that the host holds while a clear puts
+// session-b in place and a prompt starts session-b's turn. The function it answers lets the read answer.
+async function clearDuringClockRead($: Engine, on: On, input: Record<string, unknown>, result: unknown):
+  Promise<{ clock: MockClock; router: FakeRouter; answer: () => void; ran: Promise<unknown> }> {
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  const { clock, holdClock } = heldClock(on, { now: T0 })
+  const router = fakeRouter(on, clock, { id: 'session-a' })
+  await start($, clock)
+  await submit($, clock, 'composer')
+  const { land, ran } = heldCall($, router, input, result)
+  await clock.settle()
+  const answer = holdClock()
+  land()
+  await clock.settle()
+  await end($, clock, 'clear', 'session-a')
+  router.setId('session-b')
+  await submit($, clock, 'composer')
+  return { clock, router, answer, ran }
+}
+
+test('a background command whose clock read outlasts a clear is not the new session\'s', CONFIGURED,
+  async ($, on) => {
+    const { clock, router, answer, ran } = await clearDuringClockRead($, on, bash('bg-1')[0], bash('bg-1')[1])
+    answer()
+    await ran
+    await clock.settle()
+    await complete($, clock)
+    expect(under(router, 'session-b')).toEqual(['session_start', 'activity main prompt', 'state main idle'])
+  })
+
+test('a cron whose clock read outlasts a clear is not the new session\'s', CONFIGURED, async ($, on) => {
+  const { clock, router, answer, ran } = await clearDuringClockRead($, on,
+    { tool: 'CronCreate', cron: '*/5 * * * *', prompt: 'tick' },
+    { id: 'cron-1', humanSchedule: 'Every 5 minutes', recurring: true })
+  answer()
+  await ran
+  await clock.settle()
+  await complete($, clock)
+  expect(under(router, 'session-b')).toEqual(['session_start', 'activity main prompt', 'state main idle'])
+})
+
+test('a wakeup whose clock read outlasts a clear leaves the new session\'s own wakeup', CONFIGURED, async ($, on) => {
+  const { clock, router, answer, ran } = await clearDuringClockRead($, on,
+    { tool: 'ScheduleWakeup', delaySeconds: 90, reason: 'waiting', prompt: 'go on' },
+    { scheduledFor: T0 + 90000, clampedDelaySeconds: 90, wasClamped: false })
+  await call($, clock, router, { tool: 'ScheduleWakeup', delaySeconds: 120, reason: 'waiting', prompt: 'go on' },
+    { scheduledFor: T0 + 120000, clampedDelaySeconds: 120, wasClamped: false })
+  answer()
+  await ran
+  await clock.settle()
+  await complete($, clock)
+  expect(under(router, 'session-b')).toEqual([
+    'session_start', 'activity main prompt', `state main parked scheduled ${T0 + 120000}`,
+  ])
+})
+
 test('a reload in the same session restores the tracked work before the registration is reconciled, and a new id ' +
   'starts fresh', CONFIGURED, async ($, on) => {
   // The module that loaded before this one left main parked on a command, and the router still holds that park.
