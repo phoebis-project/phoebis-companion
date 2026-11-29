@@ -151,8 +151,8 @@ type Model = {
   // Counts the asks and the arrivals of the list reads and the spawn answers of this load, in the order in which the
   // mod asked or was answered.
   order: number
-  // The number that the counter gave when the list answer or the spawn's answer that gave each address arrived. An
-  // address that a reload restored has none.
+  // The number that the counter gave to the arrival that named each address's holder last, a list answer or a spawn's
+  // answer. An address that a reload restored has none.
   given: Map<string, number>
 }
 
@@ -403,7 +403,7 @@ function parentOf(info: AgentInfo): string {
 // A respawn under a name is a new run at the same address, so the earlier run's record ends first: the router reads
 // its release ahead of the new run's start, and the new run holds nothing that the earlier one left open. A parent that
 // both runs share keeps the address in its open set, so it stays parked on the address through the move.
-function giveAddress(address: string, clientId: string, parent: string | undefined, order: number): void {
+function giveAddress(address: string, clientId: string, parent: string | undefined, arrived: number): void {
   const holder = model.addresses.get(address)
   if (holder !== undefined && holder !== clientId) {
     model.spawnedHolders.delete(holder)
@@ -411,7 +411,7 @@ function giveAddress(address: string, clientId: string, parent: string | undefin
     if (earlier !== undefined) release(address, earlier.parent === parent ? parent : undefined)
   }
   model.addresses.set(address, clientId)
-  model.given.set(address, order)
+  model.given.set(address, arrived)
 }
 
 // Parents first, so a child listed ahead of its parent still joins the parent's open set. Each step takes the first
@@ -432,8 +432,9 @@ function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo)
 // the address and an ended teammate's row can stay listed for seconds beside the new run's. A holder that only its
 // spawn answer has named yet has not left a list that lacks its row. The rows go parents first, since a move reads a
 // row's parent as an address and the parent's own row gives that address. The host answers its list reads in no stated
-// order, so a read that was asked ahead of the answer that gave an address to its holder says nothing about that
-// holder.
+// order, so a read that was asked ahead of the arrival that gave an address to its holder says nothing about that
+// holder. A number of this pass's own is no older answer, so a live row still takes the address from an ended row that
+// the same read lists ahead of it.
 function noteTeammates(rows: AgentInfo[], order: number): void {
   const arrived = ++model.order
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
@@ -451,7 +452,7 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
     const left = holderRow === undefined ? !model.spawnedHolders.has(holder) : ENDED.has(holderRow.status)
     if (!LIVE.has(row.status) || !left) continue
     const given = model.given.get(address)
-    if (given !== undefined && given > order) continue
+    if (given !== undefined && given !== arrived && given > order) continue
     if (row.status === 'idle' || !model.agents.has(address)) {
       // A run at rest holds no record, so no parent keeps an entry for it, and a move with no record releases nothing.
       giveAddress(address, row.id, undefined, arrived)
@@ -663,8 +664,8 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
     return
   }
   // Without the list the turn ends on the work that the mod holds for the record that stood under the id when the turn
-  // ended, since a release, a move of the address or a session in the earlier one's place can put another run there
-  // while the read is out. A loop that the mod does not know keeps its judgment for a read that answers.
+  // ended, since a release or a move of the address can put another run there while the read is out. A loop that the
+  // mod does not know keeps its judgment for a read that answers.
   const ended = model.agents.get(wireOf(clientId))
   const record = session
   const { order, rows: listed } = await agentList($)

@@ -83,10 +83,10 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
    `ref` and the tagged commit as its `sha`, and the entry's description to the manifest's, in one commit on the
    catalog's `main` with the message `Name phoebis-companion X.Y.Z`. Ahead of the write the job reads the release again
    and writes nothing where the release is gone or a draft, where its tag or its mark differs from the published one's,
-   or where the tag names another commit. GitHub's documentation does not say whether the job's read-only token reads a
-   release that is a draft again as a draft or as gone, and the job writes nothing in either case. A prerelease, which
-   is a tag with a suffix or a release that GitHub marks as one, writes nothing. A release whose version is not higher
-   than the one that the catalog names is refused
+   or where the tag is gone or names another commit. GitHub's documentation does not say whether the job's read-only
+   token reads a release that is a draft again as a draft or as gone, and the job writes nothing in either case. A
+   prerelease, which is a tag with a suffix or a release that GitHub marks as one, writes nothing. A release whose
+   version is not higher than the one that the catalog names is refused
    (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release cut from an
    earlier line takes no user back.
 

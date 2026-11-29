@@ -2488,6 +2488,26 @@ test('a teammate whose call is the first event of its loop parks on the call\'s 
     ])
   })
 
+test('a list read that meets an address first on an ended row gives it to the live row listed behind', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The mod never met a spawn's answer under the name, and the client lists the ended run ahead of the live one, so
+    // the live run's first step reads the list to judge the loop.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await step($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+    ])
+  })
+
 test('a registration\'s list answer older than a teammate\'s new run moves its address nowhere', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)

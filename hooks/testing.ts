@@ -789,7 +789,6 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     }
     const denial = identityWriteDenials.shift()
     if (denial !== undefined) return { deny: denial }
-    // The host writes under the session the call was made in, whatever id it moves to while the write is held.
     const under = id
     const land = (): { value: { isSet: boolean; version: number } } => {
       identities.set(under, e.value as Identity)
