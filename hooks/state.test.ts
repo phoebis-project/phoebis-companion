@@ -2125,6 +2125,24 @@ test('a registration parks a resting teammate on its child that the answer holds
   expect(told(router)).toEqual(['session_start', 'state agent-7 busy', `state ${ADDRESS} parked background`])
 })
 
+test('a registration parks a resting teammate on its child that a step adopted while the registration\'s read was out',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+    ])
+    heldBusy(router, ADDRESS, 'agent-7')
+    // The host holds the registration's list read, and a step of the child reads the list and adopts the child ahead
+    // of its parent.
+    const landRegistration = router.holdList()
+    await start($, clock)
+    await step($, clock, 'agent-7')
+    landRegistration()
+    await clock.settle()
+    expect(told(router).filter((line) => line.includes(ADDRESS))).toEqual([`state ${ADDRESS} parked background`])
+  })
+
 test('a failed turn-end read that returns behind the agent\'s next run rests nothing', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   await start($, clock)

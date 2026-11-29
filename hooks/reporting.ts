@@ -794,8 +794,16 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     adopt(next.id, next.info, 'busy')
     report(next.id, 'busy')
   }
-  // A resting agent parks on a child that the answer holds, which has its record only once the loop is through.
-  for (const agent of resting) if (model.agents.get(agent.id) === agent) rest(agent)
+  // A resting agent parks on a child that the answer holds, which has its record only once the loop is through. A child
+  // that one of its events adopted while the registration's read was out has its record ahead of its parent's, so it
+  // joins the parent's open set here.
+  for (const agent of resting) {
+    if (model.agents.get(agent.id) !== agent) continue
+    for (const child of model.agents.values()) {
+      if (child.parent === agent.id) agent.open.set(child.id, { id: child.id, kind: 'subagent' })
+    }
+    rest(agent)
+  }
   for (const agent of [...model.agents.values()]) {
     if (held.has(agent.id)) continue
     // The router released this run and its record left the engine, so announcing the agent again would hold a slot
