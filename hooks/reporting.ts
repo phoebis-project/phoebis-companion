@@ -69,7 +69,7 @@ const FACTS_REF = { plugin: 'phoebis-companion', key: 'facts' } as const
 // a reload under a later session id of that process. An ended process's entry is never read again, so the store keeps
 // the newest alone.
 const IDENTITY_PREFIX = 'identity:'
-const KEPT_IDENTITIES = 8
+const KEPT_IDENTITIES = 64
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 30000]
 // A request with no answer by then counts as a failed send. Ten seconds leave five tries of a heartbeat inside one
 // lease of 90 seconds, four behind a tick whose two reads take their five seconds each, and a shorter limit would send
