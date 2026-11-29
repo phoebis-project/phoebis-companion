@@ -9,6 +9,7 @@ version in the plugin's manifest.
 - The allowance tool's description says that a pin's `binding_window` and `runway_minutes` read null where no window
   binds it.
 - A reload keeps its instance for the newest 64 client processes of a user. Earlier versions keep it for eight.
+- With Agent reports on, a teammate that Claude Code renamed shows its own name from its first report.
 
 ## 0.1.0
 

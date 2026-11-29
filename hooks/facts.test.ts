@@ -862,6 +862,19 @@ test('a spawn\'s facts follow its acknowledged start, and a workflow\'s agent se
   expect(events(router)).toEqual(['session_start', 'agent_start', 'agent_facts'])
 })
 
+test('a teammate\'s first set of facts carries the name of its address', AGENTS, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  router.answerSpawn(() => ({ agentId: 'atwin-5b0e3c19a7d24f86', teammateId: 'twin-2@session-22222222' }))
+  await spawn($, clock, {
+    description: 'Review the retry loop', name: 'twin', subagentType: 'general-purpose', isTeammate: true,
+  })
+  expect(agentFacts(router)).toEqual([{
+    agent_id: 'twin-2@session-22222222', agent_type: 'general-purpose', description: 'Review the retry loop',
+    name: 'twin-2',
+  }])
+})
+
 test('a released agent leaves the saved facts', AGENTS, async ($, on) => {
   const { clock, router } = host(on)
   await start($, clock)

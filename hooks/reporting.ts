@@ -1615,9 +1615,11 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
         const wire = wireOf(agentId)
         spawned(agentId, wire, parent)
         if (record !== undefined) {
-          agentSpawned(wire, e)
+          // Claude Code picks a teammate's name, and the spawn's answer carries it ahead of the address's last `@`.
+          const at = typeof address === 'string' ? address.lastIndexOf('@') : -1
+          agentSpawned(wire, at > 0 ? { ...e, name: String(address).slice(0, at) } : e)
           // An agent whose start is on its way gets its set at the start's acknowledgment. One whose own step reached
-          // the mod ahead of this answer, and which the router acknowledged since, gets the call's set as a change.
+          // the mod ahead of this answer, and which the router acknowledged since, gets the spawn's set as a change.
           sendAgentFacts(record, wire, false)
         }
       }

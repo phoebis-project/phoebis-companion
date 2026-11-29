@@ -156,13 +156,14 @@ set it sent and the owed mark in the plugin's host state beside its tracked work
 again only once it changes or the router acknowledges a registration.
 
 With Agent reports on, an `agent_facts` report carries a subagent's description, its type and its name, read from the
-spawn call and from then on from the client's agent list, and states the whole set as `session_facts` does. It goes out
-only for an agent the router acknowledged, behind its start, and each lifecycle report that may go out passes it. An
-agent that ends while its start is out is the one exception to that order: its set goes out once, ahead of its release,
-since the router holds the run only until then. Facts the router refuses for an agent it does not hold are dropped and
-never start an agent, and the set goes out again behind the agent's next acknowledged start. A clear the router has not
-acknowledged survives a reload, as the session's does. A description or a name is cut at 256 bytes on a whole character,
-and a type over 256 bytes is left out. A workflow's agents and main report none.
+spawn call, where a teammate's name comes from the address that Claude Code gives it, and from then on from the client's
+agent list, and states the whole set as `session_facts` does. It goes out only for an agent the router acknowledged,
+behind its start, and each lifecycle report that may go out passes it. An agent that ends while its start is out is the
+one exception to that order: its set goes out once, ahead of its release, since the router holds the run only until
+then. Facts the router refuses for an agent it does not hold are dropped and never start an agent, and the set goes out
+again behind the agent's next acknowledged start. A clear the router has not acknowledged survives a reload, as the
+session's does. A description or a name is cut at 256 bytes on a whole character, and a type over 256 bytes is left out.
+A workflow's agents and main report none.
 
 ## The instance header
 
