@@ -137,8 +137,21 @@ jobs:
           entry=".plugins[] | select(.name == \"$ENTRY\")"
           jq -e "[$entry] | length == 1" old.json > /dev/null \
             || { echo "the catalog has no entry '$ENTRY'"; exit 1; }
-          ref=$(jq -r "$entry | .source.ref? // empty" old.json)
+          # Bash drops a null character from a command substitution, so jq looks for one while the value is still
+          # JSON.
+          jq -e "$entry | ((.source.ref? // null) | tostring | explode | index(0)) == null" old.json > /dev/null \
+            || { echo "the catalog's entry '$ENTRY' names a ref that is no full version"; exit 1; }
+          # The marker keeps each character of the value's end, and `values` drops an absent or null ref alone, so
+          # `false` and a ref that ends in a line break reach the form below.
+          ref=$(jq -j "$entry | (.source.ref? | values), \"x\"" old.json)
+          ref=${ref%x}
           sha=$(jq -r "$entry | .source.sha? // empty" old.json)
+          # The ref is compared, ranked and printed below, so it is the version of a full release, or empty as ahead of
+          # the first release. The test reads the whole value, where a grep would pass a value of two lines for its one
+          # line of the form, and the message prints no part of it.
+          full='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [ -z "$ref" ] || [[ "$ref" =~ $full ]] \
+            || { echo "the catalog's entry '$ENTRY' names a ref that is no full version"; exit 1; }
           if [ "$ref" = "$TAG" ] && [ "$sha" = "$SHA" ]; then
             echo "the catalog names '$TAG' already"
             exit 0
@@ -157,8 +170,9 @@ jobs:
           jq -c "$entry | .source" new.json
           [ "$EVENT" = release ] && echo "write=true" >> "$GITHUB_OUTPUT"
           exit 0
-      # A dispatch ends at the step above, so the dry run writes nothing.
-      - if: steps.entry.outputs.write == 'true'
+      # A dispatch ends at the step above, so the dry run writes nothing. The condition names the event, so no value of
+      # an output alone starts a write.
+      - if: github.event_name == 'release' && steps.entry.outputs.write == 'true'
         env:
           BLOB: ${{ steps.read.outputs.blob }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
