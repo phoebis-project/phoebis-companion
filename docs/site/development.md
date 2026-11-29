@@ -49,9 +49,10 @@ name, which replaces the registration without a second entry in the tool list.
 A release of the companion is a GitHub release with no asset. The `Release` workflow guards it and then writes the
 release's tag and commit into the entry `phoebis-companion` of the catalog, `phoebis-project/phoebis-marketplace`, with
 the token of a GitHub App. The App's client id is the variable `CATALOG_APP_CLIENT_ID` and its key the secret
-`CATALOG_APP_PRIVATE_KEY` of the environment `catalog`. The workflow runs on a published release, on a manual dispatch,
-and on a pull request that touches a file the guard reads (`.claude-plugin/plugin.json`, the workflow or
-`docs/site/changelog.md`). To release:
+`CATALOG_APP_PRIVATE_KEY` of the environment `catalog`. The environment's deployment policy admits the branch `main` and
+the tags of the form `*.*.*` alone, so a job on another ref that names the environment gets neither of the App's two
+values. The workflow runs on a published release, on a manual dispatch, and on a pull request that touches a file the
+guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.md`). To release:
 
 1. Run the three commands of [Verify](#verify) at the commit. The `Tests` workflow runs the same three on each pull
    request and on each push to `main`.
