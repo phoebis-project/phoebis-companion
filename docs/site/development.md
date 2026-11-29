@@ -53,7 +53,8 @@ the token of a GitHub App. The App's client id is the variable `CATALOG_APP_CLIE
 and on a pull request that touches a file the guard reads (`.claude-plugin/plugin.json`, the workflow or
 `docs/site/changelog.md`). To release:
 
-1. Run the three commands of [Verify](#verify) at the commit, since no workflow runs them.
+1. Run the three commands of [Verify](#verify) at the commit. The `Tests` workflow runs the same three on each pull
+   request and on each push to `main`.
 2. Set `version` in `.claude-plugin/plugin.json` to the version (`X.Y.Z`, or `X.Y.Z-rc.1` for a prerelease), rename the
    changelog's `## Unreleased` heading to `## X.Y.Z`, or write that section where no change opened one, and merge to
    `main`. The changelog's heading and the release's tag are the version exactly as this step sets it, a suffix

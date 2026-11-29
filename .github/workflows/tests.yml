@@ -1,0 +1,36 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # The one client version of the checks. A person raises it: an unpinned client would let a release of the client turn
+  # the job red.
+  CLAUDE_CODE_VERSION: 2.1.332
+jobs:
+  plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The job reads no secret and signs in nowhere, so a pull request from a fork runs it as each other does. The
+      # script is saved first, so a failed download ends the step and no empty script runs.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/install.sh" https://claude.ai/install.sh
+          bash "$RUNNER_TEMP/install.sh" "$CLAUDE_CODE_VERSION"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # The installer's background update would let a later step run a newer client than the pinned one. The
+          # switch also blocks the install command that the script runs, so it is set here, once the pinned version
+          # stands, for the steps behind this one.
+          echo "DISABLE_UPDATES=1" >> "$GITHUB_ENV"
+      # Each check is a step of its own, so a red run names the one that failed.
+      - run: claude plugin validate .
+      - run: claude plugin validate --strict .
+      - run: claude plugin test .
