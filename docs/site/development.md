@@ -88,7 +88,8 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
    prerelease, which is a tag with a suffix or a release that GitHub marks as one, writes nothing. A release whose
    version is not higher than the one that the catalog names is refused
    (`the catalog names '{ref}', which is not lower than '{TAG}', so the catalog stays`), so a release cut from an
-   earlier line takes no user back.
+   earlier line takes no user back. Where GitHub cancels a release's job `catalog`, run that job again, and it then
+   writes where the release's version is higher than the one that the catalog names.
 
 No step by hand follows a release: the catalog names the release once its run ends, and a checkout of the catalog takes
 the workflow's commit with a fast-forward pull. A release whose run fails for a reason in its commit keeps its tag on
