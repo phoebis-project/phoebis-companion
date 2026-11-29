@@ -54,17 +54,19 @@ the tags of the form `*.*.*` alone, so a job on another ref that names the envir
 values. The workflow runs on a published release, on a manual dispatch, and on a pull request that touches a file the
 guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.md`). To release:
 
-1. Run the three commands of [Verify](#verify) at the commit. The `Tests` workflow runs the same three on each pull
-   request and on each push to `main`.
-2. Set `version` in `.claude-plugin/plugin.json` to the version (`X.Y.Z`, or `X.Y.Z-rc.1` for a prerelease), rename the
+1. Set `version` in `.claude-plugin/plugin.json` to the version (`X.Y.Z`, or `X.Y.Z-rc.1` for a prerelease), rename the
    changelog's `## Unreleased` heading to `## X.Y.Z`, or write that section where no change opened one, and merge to
    `main`. The changelog's heading and the release's tag are the version exactly as this step sets it, a suffix
    included: `## X.Y.Z-rc.1` and the tag `X.Y.Z-rc.1` for a prerelease. A commit on `main` reaches no installed user
    ahead of a release, and a release reaches one only under a raised version, since Claude Code takes a plugin's version
    from the manifest.
-3. Run the manual dispatch (Actions, Release, Run workflow) on `main` as the dry run. It proves the guard, the App's
-   token and the read of the catalog: the job `catalog` prints the entry that a release of the manifest's version would
-   write, or, for a version with a suffix, that a release of it writes nothing, and it writes nothing.
+2. Wait for a green run of the `Tests` workflow at the commit on `main` that the release will name. The run holds the
+   three commands of [Verify](#verify).
+3. Run the manual dispatch (Actions, Release, Run workflow) on `main` as the dry run. The dispatch runs at the head of
+   `main`, so compare the commit of its run with the commit of the green `Tests` run of step 2. Where `main` moved on in
+   between, go back to step 2 for the new head. The dry run proves the guard, the App's token and the read of the
+   catalog: the job `catalog` prints the entry that a release of the manifest's version would write, or, for a version
+   with a suffix, a line that says a release of that version writes nothing, and the job writes nothing.
 4. Create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the commit that the dry run proved, with the
    version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the workflow.
 5. The workflow's guard refuses the release when the manifest states no version
@@ -92,5 +94,5 @@ No step by hand follows a release: the catalog names the release once its run en
 the workflow's commit with a fast-forward pull. A release whose run fails for a reason in its commit is deleted with its
 tag and created again at the corrected commit behind a green dry run, as long as the run did not write the catalog. Once
 the catalog names the release, the correction ships as the next patch version. A change that a user sees writes its
-entry under `## Unreleased`, the first section of the [changelog](changelog.md), and step 2 renames that heading to the
+entry under `## Unreleased`, the first section of the [changelog](changelog.md), and step 1 renames that heading to the
 version.
