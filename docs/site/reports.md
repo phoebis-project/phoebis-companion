@@ -197,7 +197,7 @@ start takes the session over with `previous_instance_id`: the router replaces th
 arm recipes again, and the mod writes `phoebis-companion: took over session <id> from a silent instance`.
 
 What the router does with a request whose instance header names another instance than the session's registration is on
-the router's page [The companion mod](../router/companion-mod.md), under "An instance mismatch".
+the router's page [The companion mod](../router/companion-mod.md#an-instance-mismatch), under "An instance mismatch".
 
 ## What the mod leaves alone
 

@@ -29,7 +29,7 @@ test opens a socket.
 A hooks module may import sibling files of the plugin (checked on Claude Code 2.1.319).
 
 Where the console shows a session the mod reports is on the router's page [The companion
-mod](../router/companion-mod.md), under "The Sessions view".
+mod](../router/companion-mod.md#the-sessions-view), under "The Sessions view".
 
 ## The start check and the plugin API
 
