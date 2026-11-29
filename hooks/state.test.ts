@@ -2174,6 +2174,149 @@ test('a subagent parked behind a failed turn-end read parks again at the end of 
     ])
   })
 
+// A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
+async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
+  await start($, clock)
+  await submit($, clock, 'composer')
+  await spawn($, clock)
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock, 'agent-1')
+  router.setAgents([
+    { id: 'agent-1', status: 'idle' },
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'running', parentId: 'agent-1' },
+  ])
+  await complete($, clock, 'agent-1')
+}
+const RESTING_PARENT = [
+  'session_start',
+  'activity main prompt',
+  'agent_start agent-1',
+  `agent_start ${ADDRESS}`,
+  'state agent-1 parked background',
+]
+
+test('a teammate started again under its resting parent leaves that parent parked on it', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock, 'agent-1')
+    expect(told(router)).toEqual([...RESTING_PARENT, `state ${ADDRESS} released`, `agent_start ${ADDRESS}`])
+  })
+
+// A second teammate, which the first one spawns: its two client ids and its address.
+const SECOND = 'btwin-3c5d7e9f1a2b4c6d'
+const SECOND_RESPAWNED = 'btwin-8e6f4a2c0b1d3f5e'
+const SECOND_ADDRESS = 'second@session-22222222'
+
+test('a list read that moves a teammate\'s address leaves its resting parent parked on it', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, TEAMMATE)
+    // The first teammate rests, parked on the second.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    // The first teammate starts the second again under its name, and a heartbeat reads the list ahead of each event of
+    // the new run, while the list shows the ended run too.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'completed', parentId: TEAMMATE },
+      { id: SECOND_RESPAWNED, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await clock.advance(25000)
+    // The new run ends before any event of its own reaches the mod, and the next heartbeat reads its row.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND_RESPAWNED, teammateId: SECOND_ADDRESS, status: 'completed', parentId: TEAMMATE },
+    ])
+    await clock.advance(25000)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `agent_start ${SECOND_ADDRESS}`,
+      `state ${ADDRESS} parked background`,
+      `state ${SECOND_ADDRESS} released`,
+      `agent_start ${SECOND_ADDRESS}`,
+      `state ${SECOND_ADDRESS} busy`,
+      `state ${SECOND_ADDRESS} released`,
+      `state ${ADDRESS} released`,
+    ])
+  })
+
+test('a teammate started again under another parent releases its earlier resting parent', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // Main starts the new run, so the earlier parent has nothing left open.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    expect(told(router)).toEqual([
+      ...RESTING_PARENT, `state ${ADDRESS} released`, 'state agent-1 released', `agent_start ${ADDRESS}`,
+    ])
+  })
+
+test('a list read that moves a teammate\'s address to a resting run gives that run no record', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The new run already rests with nothing open when a heartbeat first reads its row.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+    ])
+    await clock.advance(25000)
+    expect(told(router)).toEqual([...RESTING_PARENT, `state ${ADDRESS} released`, 'state agent-1 released'])
+  })
+
+test('a list read that names a child\'s run ahead of its parent\'s keeps both under their addresses', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, TEAMMATE)
+    // The first teammate rests, parked on the second.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    // Both are started again under their names. The list names the child's run first, with the two ended rows behind,
+    // and a heartbeat reads it.
+    router.setAgents([
+      { id: SECOND_RESPAWNED, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'completed', parentId: TEAMMATE },
+    ])
+    await clock.advance(25000)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `agent_start ${SECOND_ADDRESS}`,
+      `state ${ADDRESS} parked background`,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${SECOND_ADDRESS} released`,
+      `agent_start ${SECOND_ADDRESS}`,
+      `state ${SECOND_ADDRESS} busy`,
+    ])
+  })
+
 test('an unknown_agent answer takes the agent out of the announced set so its next report announces it again',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)

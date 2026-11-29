@@ -348,7 +348,7 @@ function dropCommands(owner: AgentRecord, drop: (task: SavedTask) => boolean): v
   })
 }
 
-function release(agentId: string): void {
+function release(agentId: string, keptBy?: string): void {
   if (agentId === MAIN) return
   const unsent = session !== undefined && !session.announced.has(agentId)
   const earlier = releaseQueued(agentId)
@@ -367,7 +367,7 @@ function release(agentId: string): void {
   // A released agent that resumes under its id is announced again, which restarts it on the router.
   session?.announced.delete(agentId)
   for (const owner of [...model.agents.values()]) {
-    if (owner.open.has(agentId)) change(owner, () => owner.open.delete(agentId))
+    if (owner.id !== keptBy && owner.open.has(agentId)) change(owner, () => owner.open.delete(agentId))
   }
 }
 
@@ -379,12 +379,14 @@ function wireOf(agentId: string): string {
 }
 
 // A respawn under a name is a new run at the same address, so the earlier run's record ends first: the router reads
-// its release ahead of the new run's start, and the new run holds nothing that the earlier one left open.
-function giveAddress(address: string, clientId: string): void {
+// its release ahead of the new run's start, and the new run holds nothing that the earlier one left open. A parent that
+// both runs share keeps the address in its open set, so it stays parked on the address through the move.
+function giveAddress(address: string, clientId: string, parent: string | undefined): void {
   const holder = model.addresses.get(address)
   if (holder !== undefined && holder !== clientId) {
     model.spawnedHolders.delete(holder)
-    if (model.agents.has(address)) release(address)
+    const earlier = model.agents.get(address)
+    if (earlier !== undefined) release(address, earlier.parent === parent ? parent : undefined)
   }
   model.addresses.set(address, clientId)
 }
@@ -392,21 +394,35 @@ function giveAddress(address: string, clientId: string): void {
 // A read of the client's list hands each teammate's address to a row. A row takes an address that another client id
 // holds only while the row is live and the holder's row ended or left the list, since a respawn under the name keeps
 // the address and an ended teammate's row can stay listed for seconds beside the new run's. A holder that only its
-// spawn answer has named yet has not left a list that lacks its row.
+// spawn answer has named yet has not left a list that lacks its row. The rows go parents first, since a move reads a
+// row's parent as an address and the parent's own row gives that address.
 function noteTeammates(rows: AgentInfo[]): void {
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
-  for (const row of rows) {
+  const waiting = [...rows]
+  while (waiting.length > 0) {
+    const at = waiting.findIndex((info) => !waiting.some((other) => other.id === (info.parentId ?? MAIN)))
+    const [row] = waiting.splice(at < 0 ? 0 : at, 1)
+    if (row === undefined) break
     const address = row.teammateId
     if (address === undefined) continue
     const holder = model.addresses.get(address)
     if (holder === undefined) {
-      giveAddress(address, row.id)
+      giveAddress(address, row.id, undefined)
       continue
     }
     const holderRow = byId.get(holder)
     const left = holderRow === undefined ? !model.spawnedHolders.has(holder) : ENDED.has(holderRow.status)
-    if (LIVE.has(row.status) && left) giveAddress(address, row.id)
+    if (!LIVE.has(row.status) || !left) continue
+    // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
+    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
+    if (row.status === 'idle' || !model.agents.has(address)) {
+      giveAddress(address, row.id, undefined)
+      continue
+    }
+    giveAddress(address, row.id, row.parentId === undefined ? MAIN : wireOf(row.parentId))
+    adopt(address, row, 'busy')
+    report(address, 'busy')
   }
 }
 
@@ -587,7 +603,8 @@ function spawned(clientId: string, agentId: string, parentId: string): void {
     model.agents.set(agentId, freshRecord(agentId, 'busy', parentId))
     announce(agentId)
   } else {
-    // A step of the subagent's own loop reached the mod before its spawn answered, and announced it then.
+    // A step of the run's own loop, a list read that moved its address or a call that another plugin raised gave the
+    // run its record before its spawn answered. The first two also gave it its start, and the third adopted it at rest.
     agent.parent = parentId
   }
   const parent = model.agents.get(parentId)
@@ -1638,7 +1655,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
       } else {
         const address = field(r, 'teammateId')
         if (typeof address === 'string') {
-          giveAddress(address, agentId)
+          giveAddress(address, agentId, parent)
           model.spawnedHolders.add(agentId)
         }
         const wire = wireOf(agentId)

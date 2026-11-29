@@ -15,6 +15,8 @@ version in the plugin's manifest.
 - With agent teams, a teammate whose turn ends while the client's agent list does not answer is reported at rest at
   once, where the router read it as busy until its next turn ended. A teammate that rests when the mod registers again
   is no longer reported as busy.
+- With agent teams, a teammate that is started again under its name keeps a resting parent other than the main agent
+  parked on it, where that parent was reported as released.
 
 ## 0.1.0
 
