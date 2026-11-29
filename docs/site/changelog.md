@@ -12,6 +12,9 @@ version in the plugin's manifest.
 - With Agent reports on, a teammate that Claude Code renamed shows its own name from its first report.
 - With agent teams, a background command that a teammate's call starts no longer counts for a new teammate that took the
   name while the call ran.
+- With agent teams, a teammate whose turn ends while the client's agent list does not answer is reported at rest at
+  once, where the router read it as busy until its next turn ended. A teammate that rests when the mod registers again
+  is no longer reported as busy.
 
 ## 0.1.0
 

@@ -605,9 +605,18 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
     restHost(holder(clientId) ?? MAIN)
     return
   }
-  // An unreadable list leaves the turn end to the tick.
+  // Without the list the turn ends on the work that the mod holds for the record that stood under the id when the turn
+  // ended, since a release, a move of the address or a session in the earlier one's place can put another run there
+  // while the read is out. A loop that the mod does not know keeps its judgment for a read that answers.
+  const ended = model.agents.get(wireOf(clientId))
   const listed = await agentList($)
-  if (listed === undefined) return
+  if (listed === undefined) {
+    if (ended !== undefined && model.agents.get(ended.id) === ended) {
+      model.turning.delete(ended.id)
+      rest(ended)
+    }
+    return
+  }
   const rows = rowsByWire(listed)
   const own = listed.find((agent) => agent.id === clientId)
   const agentId = own === undefined ? wireOf(clientId) : rowWire(own)
@@ -709,13 +718,22 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     }
   }
   // Parents first, so a child the answer lists before its parent still joins the parent's open set.
+  const resting: AgentRecord[] = []
   while (live.length > 0) {
     const at = live.findIndex(({ info }) => !live.some((other) => other.info.id === (info.parentId ?? MAIN)))
     const [next] = live.splice(at < 0 ? 0 : at, 1)
     if (next === undefined) break
+    if (next.info.status === 'idle') {
+      adopt(next.id, next.info, 'idle')
+      const agent = model.agents.get(next.id)
+      if (agent !== undefined) resting.push(agent)
+      continue
+    }
     adopt(next.id, next.info, 'busy')
     report(next.id, 'busy')
   }
+  // A resting agent parks on a child that the answer holds, which has its record only once the loop is through.
+  for (const agent of resting) if (model.agents.get(agent.id) === agent) rest(agent)
   for (const agent of [...model.agents.values()]) {
     if (held.has(agent.id)) continue
     // The router released this run and its record left the engine, so announcing the agent again would hold a slot

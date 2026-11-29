@@ -2081,6 +2081,99 @@ test('a cron that a teammate\'s call creates while a new run takes the name stay
     expect(states(router).at(-1)).toBe(`state main parked scheduled ${local(14, 10, 7, 45)}`)
   })
 
+test('a teammate whose turn ends while the list read fails rests on what the mod holds', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.denyList('another hook refuses the read')
+    await complete($, clock, TEAMMATE)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} released`,
+    ])
+  })
+
+// The registration's answer for a router that holds main and each named agent as busy.
+function heldBusy(router: FakeRouter, ...agents: string[]): void {
+  router.answer((_body, ack) => ok({
+    ...ack,
+    agents: ['main', ...agents].map((id) => ({ agent_id: id, state: 'busy', request_generation: 1 })),
+  }))
+}
+
+test('a registration adopts a resting teammate at rest and reports no busy for it', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+  heldBusy(router, ADDRESS)
+  await start($, clock)
+  expect(told(router)).toEqual(['session_start', `state ${ADDRESS} released`])
+})
+
+test('a registration parks a resting teammate on its child that the answer holds', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setAgents([
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+    { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+  ])
+  heldBusy(router, ADDRESS, 'agent-7')
+  await start($, clock)
+  expect(told(router)).toEqual(['session_start', 'state agent-7 busy', `state ${ADDRESS} parked background`])
+})
+
+test('a failed turn-end read that returns behind the agent\'s next run rests nothing', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  await spawn($, clock)
+  // The subagent's turn ends, and the host holds that turn end's list read past the read's limit.
+  router.delayList(70_000)
+  const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+    agentId: 'agent-1' })
+  await clock.settle()
+  // The agent's next turn ends on a read that answers without its row, so the mod releases it, and a step of its loop
+  // adopts it again.
+  router.setAgents([])
+  await complete($, clock, 'agent-1')
+  router.setAgents([{ id: 'agent-1', status: 'running' }])
+  await step($, clock, 'agent-1')
+  // The held read ends at its limit, behind the record of the next run.
+  await clock.advance(5000)
+  await ending
+  expect(told(router).slice(-2)).toEqual(['agent_start agent-1', 'state agent-1 busy'])
+})
+
+test('a subagent parked behind a failed turn-end read parks again at the end of its workflow agent\'s turn',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    await spawn($, clock)
+    await step($, clock, 'agent-1')
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+    // A workflow's agent under the subagent: its steps and its turn end count for the subagent.
+    await $.agent.spawn({
+      prompt: '',
+      description: '',
+      subagentType: 'general-purpose',
+      workflow: { runId: 'wf_1', agentIndex: 1 },
+      parentAgentId: 'agent-1',
+    } as Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    router.denyList('another hook refuses the read')
+    await complete($, clock, 'agent-1')
+    await step($, clock, 'agent-2')
+    await complete($, clock, 'agent-2')
+    expect(states(router).slice(-2)).toEqual([
+      'state agent-1 busy',
+      `state agent-1 parked background ${T0 + 1800000}`,
+    ])
+  })
+
 test('an unknown_agent answer takes the agent out of the announced set so its next report announces it again',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
