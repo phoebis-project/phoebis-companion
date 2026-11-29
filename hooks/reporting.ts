@@ -54,7 +54,7 @@ import {
   samePark,
 } from './rules'
 import type { AgentRecord, Body, Cron, Park, Report } from './rules'
-import { bearer, errorText, guarded, noAnswerWithin, parsed, redactSecrets, say } from './settings'
+import { bearer, errorText, guarded, limitWait, noAnswerWithin, parsed, redactSecrets, say } from './settings'
 import type { FactOptions, Settings } from './settings'
 
 const MAIN = 'main'
@@ -725,16 +725,7 @@ function limitedRead<T>($: EngineInterface, call: () => Promise<T>): Promise<T |
     // The race is the one reader of the call, so an answer behind the limit reaches no caller. A rejection behind the
     // limit is dropped on purpose: the race already holds it, and this handler says so at the call.
     read.catch(() => undefined)
-    // The limit's wait is a call that the host holds open, so it ends with the race and none outlives its read.
-    const limit = new AbortController()
-    try {
-      return await Promise.race([
-        read,
-        $.clock.sleep(READ_LIMIT_MS, { signal: limit.signal }).then(() => undefined),
-      ])
-    } finally {
-      limit.abort()
-    }
+    return await Promise.race([read, limitWait($, READ_LIMIT_MS, read).then(() => undefined)])
   })
 }
 
@@ -815,14 +806,12 @@ function heldFor<T>(held: unknown, id: string, lists: readonly string[]): T | un
 function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void,
   late: () => void): Promise<void> {
   let abandoned = false
-  // The limit's wait is a call that the host holds open, so it ends once the host has answered the write.
-  const limit = new AbortController()
   const answered = write.then((wrote) => {
     if (!wrote) return
     landed()
     if (abandoned) late()
-  }, () => undefined).finally(() => limit.abort())
-  return Promise.race([answered, $.clock.sleep(WRITE_LIMIT_MS, { signal: limit.signal }).then(() => {
+  }, () => undefined)
+  return Promise.race([answered, limitWait($, WRITE_LIMIT_MS, answered).then(() => {
     abandoned = true
   }, () => undefined)])
 }
@@ -1009,16 +998,7 @@ async function pump($: EngineInterface): Promise<void> {
       // The race is the one reader of the request, so an answer behind the limit reaches no settle. A rejection
       // behind the limit is dropped on purpose: the race already holds it, and this handler says so at the call.
       sent.catch(() => undefined)
-      // The limit's wait is a call that the host holds open, so it ends with the race and none outlives its request.
-      const limit = new AbortController()
-      try {
-        response = await Promise.race([
-          sent,
-          $.clock.sleep(REQUEST_LIMIT_MS, { signal: limit.signal }).then(() => undefined),
-        ])
-      } finally {
-        limit.abort()
-      }
+      response = await Promise.race([sent, limitWait($, REQUEST_LIMIT_MS, sent).then(() => undefined)])
       if (response === undefined) throw new Error(noAnswerWithin(REQUEST_LIMIT_MS))
     } catch (error) {
       // The client refuses a plugin's fetch inside the process when its policy check failed, and a refused host
