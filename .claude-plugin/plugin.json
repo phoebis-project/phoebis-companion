@@ -1,6 +1,6 @@
 {
   "name": "phoebis-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Reports a session and its agents to Phoebis Router and gives the model the pool's allowance",
   "author": {"name": "Florian Bernd"},
   "keywords": ["allowance", "cache", "lifecycle", "sessions"],
