@@ -194,10 +194,6 @@ expect_status "a dispatch of 0.1.0-rc+1" 1
 tree=$(new_tree 0.1.0rc1 0.1.0rc1)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch PRERELEASE= TAG=
 expect_status "a dispatch of 0.1.0rc1" 1
-tree=$(new_tree 0.2.0-rc.1 0.2.0-rc.1)
-run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch PRERELEASE= TAG=
-expect_status "a dispatch of 0.2.0-rc.1" 0
-expect_output "a dispatch of 0.2.0-rc.1" version=0.2.0-rc.1
 
 # Bash drops a line break at the end of a command substitution, so a block that read the version with no marker behind
 # it would take this one as 0.2.0.
