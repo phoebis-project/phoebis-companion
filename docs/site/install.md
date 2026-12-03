@@ -93,7 +93,7 @@ session. This option needs Session reports on too. Turned off, it clears what it
 session. With Agent reports on, the mod reports each subagent's description, its type and its name. It needs Session
 reports on as well. Turned off, it drops what it reported at the session's next registration: a running session
 registers again when the option changes, and a session that does not run registers at its next start. A session that
-nobody starts again, or that starts again with Session reports off, keeps its agents' descriptions, names and types
+nobody starts again, or that starts again with Session reports off, keeps its agents' descriptions, types and names
 until the router's retention has passed ([`stats.retention_days`](../router/installation.md#stats), 365 days by
 default). Each of these options works on every client the mod loads on, and where a client lacks what a fact is read
 from, the mod leaves that fact out and reports the rest.
