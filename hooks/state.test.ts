@@ -2630,10 +2630,12 @@ test('a list read that moves a teammate\'s address to a resting run parks that r
       { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
     ])
     await clock.advance(25000)
-    expect(told(router).filter((line) => !line.includes(SECOND_ADDRESS))).toEqual([
+    expect(told(router)).toEqual([
       ...RESTING_PARENT,
       `state ${ADDRESS} released`,
       `agent_start ${ADDRESS}`,
+      `agent_start ${SECOND_ADDRESS}`,
+      `state ${SECOND_ADDRESS} busy`,
       `state ${ADDRESS} parked background`,
     ])
   })
@@ -2649,12 +2651,45 @@ test('a list read that moves a teammate\'s address to a resting run whose child 
       { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
       { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
       { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: RESPAWNED },
+      // The client lists a subagent for a while behind its end, and an ended child holds nothing open.
+      { id: 'agent-2', status: 'completed', parentId: RESPAWNED },
     ])
     await clock.advance(25000)
     expect(told(router)).toEqual([
       ...RESTING_PARENT,
       `state ${ADDRESS} released`,
       'state agent-1 released',
+    ])
+  })
+
+test('a list read that moves a teammate\'s address to a resting run leaves a child that holds its record with its ' +
+  'open command', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The teammate's new run spawns a teammate of its own ahead of any read that names the run, and that child starts a
+    // background command.
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, RESPAWNED)
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+    // A heartbeat reads the new run at rest under the earlier one's name while its child works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    await clock.advance(25000)
+    // The child's turn ends while its command runs.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: RESPAWNED },
+    ])
+    await complete($, clock, SECOND)
+    expect(states(router).filter((line) => line.includes(SECOND_ADDRESS)).slice(-1)).toEqual([
+      `state ${SECOND_ADDRESS} parked background ${T0 + 1800000}`,
     ])
   })
 

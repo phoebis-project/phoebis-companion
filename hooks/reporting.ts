@@ -473,8 +473,9 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       continue
     }
     if (row.status === 'idle' && rows.some((child) => child.parentId === row.id && LIVE.has(child.status))) {
-      // A run at rest whose child the same read lists as live has that child open. It takes its record at rest in this
-      // step, as a registration adopts such a pair, so the child's record finds its parent and the parent stays parked.
+      // A run at rest whose child the same read lists as live can have that child open. It takes its record at rest in
+      // this step, as a registration adopts such a pair, so the record of a child at work finds its parent and the
+      // parent stays parked.
       giveAddress(address, row.id, parentOf(row), arrived)
       resting.push(adopt(address, row, 'idle'))
       continue
@@ -492,7 +493,8 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     report(address, 'busy')
   }
   // A child at work that the read names under a run adopted at rest has no record where the read named it first or it
-  // has no address, so it is adopted here, as a moved run at work is, and its parent rests parked on it.
+  // has no address, so it is adopted here, as a moved run at work is, and its parent rests parked on it. A child that
+  // holds its record keeps it with what it holds open.
   for (const agent of resting) {
     const rowId = model.addresses.get(agent.id)
     for (const child of rows) {
