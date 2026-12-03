@@ -2,7 +2,9 @@
 
 This page is for the user reading what a release of the companion holds before Claude Code's plugin update installs it,
 with one section per release starting at the first release, 0.1.0. A section carries the release's tag, which is the
-version in the plugin's manifest.
+version in the plugin's manifest. A change that is in no release yet stands under `## Unreleased`, the page's first
+section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
+release's tag holds it, since the tag stays published.
 
 ## Unreleased
 
