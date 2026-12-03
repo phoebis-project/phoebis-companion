@@ -70,7 +70,8 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
 4. Create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the commit that the dry run proved, with the
    version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the `Release`
    workflow.
-5. The workflow's guard refuses the release when the manifest states no version
+5. The workflow's guard refuses the release when the manifest is empty or is no JSON
+   (`.claude-plugin/plugin.json is not readable as JSON`), when the manifest states no version
    (`.claude-plugin/plugin.json states no version`) or states one that is not `X.Y.Z` or `X.Y.Z-suffix`, which holds for
    a number with a leading zero, for an empty part of a suffix and for a line break at the value's end too
    (`.claude-plugin/plugin.json states a version that is not X.Y.Z or X.Y.Z-suffix`), when the manifest's description is
