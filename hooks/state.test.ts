@@ -2734,6 +2734,50 @@ test('a child spawn that lands behind the start that turns the reports on leaves
     ])
   })
 
+test('a child that moves under a run adopted at rest keeps a resting main parked where the run\'s parent holds no ' +
+  'record', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The earlier run ends while the reports are on, so its resting parent, which held nothing else open, is released.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+    ])
+    await complete($, clock, TEAMMATE)
+    // The router refuses the next prompt's report, which turns the reports off. The parent wakes and starts the teammate
+    // again under its name while they are off, so neither holds a record, and the new run spawns a teammate of its own
+    // whose answer the client holds for a second.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock, 'agent-1')
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: SECOND, teammateId: SECOND_ADDRESS }
+    })
+    const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore', parentAgentId: RESPAWNED } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // A start turns the reports on again while the child's spawn is out, so the child's answer files it under main, and
+    // the child then starts a background command. Main ends its turn parked on the child alone.
+    await start($, clock)
+    await clock.advance(1000)
+    await spawning
+    await clock.settle()
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+    await complete($, clock)
+    // The new run ends its turn at rest while its child works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, RESPAWNED)
+    expect(told(router).slice(before)).toEqual([`agent_start ${ADDRESS}`, `state ${ADDRESS} parked background`])
+  })
+
 test('a subagent\'s call that starts while the reports are off parks no agent once they are on again', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
