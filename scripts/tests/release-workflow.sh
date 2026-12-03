@@ -123,16 +123,15 @@ new_tree() {
 }
 
 # Makes a directory with the sample of the catalog's file as old.json, the file that the step read leaves on GitHub, and
-# prints its path. The entry carries the workflow's own name, an invented address and commit, and the ref that the first
-# argument gives as JSON.
+# prints its path. The entry carries the workflow's own name, an invented address, the ref that the first argument gives
+# as JSON and the commit that the second gives, with an invented commit where a case gives none.
 new_catalog() {
   local dir
   dir=$(mktemp -d "$tmp/catalog.XXXXXX")
-  jq -n --arg name "$entry" --argjson ref "$1" '{plugins: [{
+  jq -n --arg name "$entry" --argjson ref "$1" --arg sha "${2:-89abcdef0123456789abcdef0123456789abcdef}" '{plugins: [{
     name: $name,
     description: "An earlier description",
-    source: {source: "url", url: "https://git.example/example-owner/earlier.git", ref: $ref,
-      sha: "89abcdef0123456789abcdef0123456789abcdef"}
+    source: {source: "url", url: "https://git.example/example-owner/earlier.git", ref: $ref, sha: $sha}
   }]}' > "$dir/old.json"
   echo "$dir"
 }
@@ -160,6 +159,11 @@ expect_status() {
 # FAIL <case> where $tmp/output holds no line equal to <line>.
 expect_output() {
   grep -Fqx -- "$2" "$tmp/output" || fail "$1 wrote no line $2"
+}
+
+# FAIL <case> where $tmp/output holds a line equal to <line>.
+expect_no_output() {
+  if grep -Fqx -- "$2" "$tmp/output"; then fail "$1 wrote the line $2"; fi
 }
 
 block guard decide > "$tmp/decide.sh"
@@ -206,30 +210,58 @@ tree=$(new_tree $'0.2.0\n' 0.2.0)
 run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch PRERELEASE= TAG=
 expect_status "a dispatch of a version that ends in a line break" 1
 
+# The form refuses a leading zero in the second and the third number as well, and each tree holds its version's section,
+# so the form alone decides.
+tree=$(new_tree 0.01.0 0.01.0)
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch PRERELEASE= TAG=
+expect_status "a dispatch of 0.01.0" 1
+tree=$(new_tree 0.1.01 0.1.01)
+run_block "$tmp/decide.sh" "$tree" EVENT=workflow_dispatch PRERELEASE= TAG=
+expect_status "a dispatch of 0.1.01" 1
+
+# A published release takes the guard's other arm. Each tree passes each test of that arm but the one that its case
+# names.
+tree=$(new_tree 0.1.1 0.2.0)
+run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=false TAG=0.2.0
+expect_status "a release of 0.2.0 over a manifest that states 0.1.1" 1
+tree=$(new_tree 0.2.0 0.1.1)
+run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=false TAG=0.2.0
+expect_status "a release of 0.2.0 over a changelog with the section 0.1.1 alone" 1
+
+# The catalog job runs for a release whose guard wrote full=true, so a release marked as a prerelease has to write
+# full=false.
+tree=$(new_tree 0.2.0 0.2.0)
+run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=false TAG=0.2.0
+expect_status "a full release of 0.2.0" 0
+expect_output "a full release of 0.2.0" full=true
+run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=true TAG=0.2.0
+expect_status "a release of 0.2.0 marked as a prerelease" 0
+expect_output "a release of 0.2.0 marked as a prerelease" full=false
+
 block catalog entry > "$tmp/entry.sh"
 
-# The tag, the commit and the address differ from the ones of each catalog sample, so a read of the written entry can
-# tell the run's values from the earlier ones.
+# The run's commit and address differ from the ones that new_catalog invents for a sample, so a read of the written
+# entry can tell the run's values from the earlier ones.
 run_entry() {
   run_block "$tmp/entry.sh" "$1" DESCRIPTION="An invented description of one line" EVENT="$2" \
-    SHA=0123456789abcdef0123456789abcdef01234567 TAG=0.2.0 URL=https://git.example/example-owner/example.git
+    SHA=0123456789abcdef0123456789abcdef01234567 TAG="$3" URL=https://git.example/example-owner/example.git
 }
 
 dir=$(new_catalog false)
-run_entry "$dir" workflow_dispatch
+run_entry "$dir" workflow_dispatch 0.2.0
 expect_status "a dispatch over a catalog whose ref is false" 1
 dir=$(new_catalog '"0.1.0\n0.1.1"')
-run_entry "$dir" workflow_dispatch
+run_entry "$dir" workflow_dispatch 0.2.0
 expect_status "a dispatch over a catalog whose ref holds two lines" 1
 
 # The catalog moves forward alone: a release behind it is refused, and a dry run prints the line and stays green.
 dir=$(new_catalog '"0.3.0"')
-run_entry "$dir" release
+run_entry "$dir" release 0.2.0
 expect_status "a release of 0.2.0 over a catalog that names 0.3.0" 1
-run_entry "$dir" workflow_dispatch
+run_entry "$dir" workflow_dispatch 0.2.0
 expect_status "a dispatch of 0.2.0 over a catalog that names 0.3.0" 0
 dir=$(new_catalog '"0.1.1"')
-run_entry "$dir" release
+run_entry "$dir" release 0.2.0
 expect_status "a release of 0.2.0 over a catalog that names 0.1.1" 0
 expect_output "a release of 0.2.0 over a catalog that names 0.1.1" write=true
 # The write step uploads new.json as the block leaves it, so the entry's source has to hold the release's tag and the
@@ -238,6 +270,24 @@ jq -e --arg name "$entry" '.plugins[] | select(.name == $name) | .source == {sou
   url: "https://git.example/example-owner/example.git", ref: "0.2.0",
   sha: "0123456789abcdef0123456789abcdef01234567"}' "$dir/new.json" > /dev/null \
   || fail "a release of 0.2.0 over a catalog that names 0.1.1 wrote another source"
+
+# A tag with a suffix names a prerelease, whose release leaves the catalog where it is, so the step ends green and hands
+# the write step no line.
+dir=$(new_catalog '"0.1.1"')
+run_entry "$dir" release 0.2.0-rc.1
+expect_status "a release of 0.2.0-rc.1 over a catalog that names 0.1.1" 0
+expect_no_output "a release of 0.2.0-rc.1 over a catalog that names 0.1.1" write=true
+
+# A catalog that names the tag at the run's commit is one that this release's run wrote already, so a second run of the
+# job ends green.
+dir=$(new_catalog '"0.2.0"' 0123456789abcdef0123456789abcdef01234567)
+run_entry "$dir" release 0.2.0
+expect_status "a release of 0.2.0 over a catalog that names 0.2.0 at the run's commit" 0
+
+# Versions rank by their numbers, so 0.10.0 is above 0.9.0, where a sort by text puts it below.
+dir=$(new_catalog '"0.9.0"')
+run_entry "$dir" release 0.10.0
+expect_status "a release of 0.10.0 over a catalog that names 0.9.0" 0
 
 # The line names each reader that read, so a log shows whether a run compared the two.
 names=${readers[0]}
