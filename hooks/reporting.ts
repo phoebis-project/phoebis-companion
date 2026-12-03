@@ -671,21 +671,28 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   }
   // Without the list the turn ends on the work that the mod holds for the record that stood under the id when the turn
   // ended, since a release or a move of the address can put another run there while the read is out. A loop that the
-  // mod does not know keeps its judgment for a read that answers.
-  const ended = model.agents.get(wireOf(clientId))
+  // mod does not know keeps its judgment for a read that answers. The turn leaves the set of running turns in the step
+  // of its end, so a step that adds the id while the read is out belongs to the agent's next turn.
+  const wire = wireOf(clientId)
+  const ended = model.agents.get(wire)
+  model.turning.delete(wire)
   const record = session
   const { order, rows: listed } = await agentList($)
   // The list answers for the session that asked. Under a session that a clear or a resume put in its place, the answer
   // would move that session's addresses and end its turns.
   if (session !== record) return
+  // An answer that arrives behind a step of the agent's next turn, or behind another record under the id, describes a
+  // turn that is over. It rests and releases nothing, since a release ends the pins of an agent that runs. A step or a
+  // registration can give the client id its address while the read is out, and the agent's next turn then runs under
+  // that address, so the test reads both ids.
+  const now = wireOf(clientId)
+  const late = [wire, now].some((id) => model.turning.has(id) || model.agents.get(id) !== ended)
   if (listed === undefined) {
-    if (ended !== undefined && model.agents.get(ended.id) === ended) {
-      model.turning.delete(ended.id)
-      rest(ended)
-    }
+    if (ended !== undefined && !late) rest(ended)
     return
   }
   const rows = rowsByWire(listed, order)
+  if (late) return
   const own = listed.find((agent) => agent.id === clientId)
   const agentId = own === undefined ? wireOf(clientId) : rowWire(own)
   if (agentId === undefined) return
@@ -702,7 +709,6 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   }
   // An agent the mod never held has nothing open of its own and was never announced, so there is nothing to report.
   if (agent === undefined) return
-  model.turning.delete(agentId)
   // A subagent with work of its own still open has a turn to come, so it parks on that work as main does.
   rest(agent)
 }

@@ -4,6 +4,11 @@ This page is for the user reading what a release of the companion holds before C
 with one section per release starting at the first release, 0.1.0. A section carries the release's tag, which is the
 version in the plugin's manifest.
 
+## Unreleased
+
+- An agent whose next turn starts while the client's agent list still answers the end of its last turn stays reported
+  as busy, where the late answer reported it at rest or as released.
+
 ## 0.1.1
 
 - The allowance tool's description says that a pin's `binding_window` and `runway_minutes` read null where no window

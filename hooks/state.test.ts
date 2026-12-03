@@ -2244,6 +2244,102 @@ test('a subagent parked at a listed turn end parks again at the end of its workf
     ])
   })
 
+test('a turn-end list answer behind a step of the agent\'s next turn leaves it busy', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  // The mod meets a subagent at a step of its first turn.
+  router.setAgents([{ id: 'agent-1', status: 'running' }])
+  await step($, clock, 'agent-1')
+  // That turn ends on a list that reads the subagent at rest, and the host holds the read.
+  router.setAgents([{ id: 'agent-1', status: 'idle' }])
+  const landEnd = router.holdList()
+  const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+    agentId: 'agent-1' })
+  await clock.settle()
+  // A step of the subagent's next turn lands while the read is out.
+  await step($, clock, 'agent-1')
+  landEnd()
+  await ending
+  await clock.settle()
+  expect(told(router)).toEqual(['session_start', 'activity main prompt', 'agent_start agent-1', 'state agent-1 busy'])
+})
+
+test('a failed turn-end read behind a step of the agent\'s next turn leaves it busy', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.setAgents([{ id: 'agent-1', status: 'running' }])
+  await step($, clock, 'agent-1')
+  // The subagent's turn ends, and the host holds that turn end's list read past the read's limit.
+  router.delayList(70_000)
+  const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+    agentId: 'agent-1' })
+  await clock.settle()
+  // A step of the subagent's next turn lands while the read is out, and the read ends at its limit with no list.
+  await step($, clock, 'agent-1')
+  await clock.advance(5000)
+  await ending
+  expect(told(router)).toEqual(['session_start', 'activity main prompt', 'agent_start agent-1', 'state agent-1 busy'])
+})
+
+test('a turn-end list answer behind a call that gave the agent a record again rests nothing', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    await spawn($, clock)
+    // The subagent's turn ends on a list that reads it at rest, and the host holds that read.
+    router.setAgents([{ id: 'agent-1', status: 'idle' }])
+    const landEnd = router.holdList()
+    const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+      agentId: 'agent-1' })
+    await clock.settle()
+    // The agent's next turn ends on a read without its row, so the mod releases it, and a call of its loop gives it a
+    // record again with a background command.
+    router.setAgents([])
+    await complete($, clock, 'agent-1')
+    router.setAgents([{ id: 'agent-1', status: 'running' }])
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+    landEnd()
+    await ending
+    await clock.settle()
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      'agent_start agent-1',
+      'state agent-1 released',
+      'agent_start agent-1',
+      'state agent-1 busy',
+    ])
+  })
+
+test('a turn-end list answer behind a step that gave the teammate its address leaves it busy', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The mod met no spawn answer of the teammate, so its turn end is the first event of it, and the client id stands
+    // for no address yet. The list reads the teammate at rest, and the host holds the read.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+    const landEnd = router.holdList()
+    const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+      agentId: TEAMMATE })
+    await clock.settle()
+    // A step of the teammate's next turn lands while the read is out. Its own read gives the client id the address.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    await step($, clock, TEAMMATE)
+    landEnd()
+    await ending
+    await clock.settle()
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+    ])
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
