@@ -492,15 +492,24 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     adopt(address, row, 'busy')
   }
   // A child at work that the read names under a run adopted at rest has no record where the read named it first or it
-  // has no address, so it is adopted here, as a moved run at work is, and its parent rests parked on it. A child that
-  // holds its record keeps it with what it holds open.
+  // has no address, so it is adopted here, as a moved run at work is. A child whose own event made its record while the
+  // run held no address names main or the run's client id as its parent, so it moves under the run with what it holds
+  // open. Either way the run rests parked on it.
   for (const agent of resting) {
     const rowId = model.addresses.get(agent.id)
     for (const child of rows) {
-      if (child.parentId !== rowId || child.status === 'idle' || !LIVE.has(child.status)) continue
+      if (child.parentId !== rowId || !LIVE.has(child.status)) continue
       const wire = rowWire(child)
-      if (wire === undefined || model.agents.has(wire)) continue
-      adopt(wire, child, 'busy')
+      if (wire === undefined) continue
+      const held = model.agents.get(wire)
+      if (held === undefined) {
+        if (child.status !== 'idle') adopt(wire, child, 'busy')
+        continue
+      }
+      if (held.parent === agent.id) continue
+      const before = held.parent === undefined ? undefined : model.agents.get(held.parent)
+      if (before !== undefined) change(before, () => before.open.delete(wire))
+      held.parent = agent.id
     }
   }
   restAdopted(resting)

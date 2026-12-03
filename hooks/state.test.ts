@@ -2693,6 +2693,47 @@ test('a list read that moves a teammate\'s address to a resting run leaves a chi
     ])
   })
 
+test('a child spawn that lands behind the start that turns the reports on leaves its resting parent run parked on it',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The router refuses the next prompt's report, which turns the reports off. The teammate is started again under its
+    // name while they are off, so its spawn answer gives it nothing, and the new run spawns a teammate of its own whose
+    // answer the client holds for a second.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock, 'agent-1')
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: SECOND, teammateId: SECOND_ADDRESS }
+    })
+    const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore', parentAgentId: RESPAWNED } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // A start turns the reports on again while the child's spawn is out, so the child's answer lands while the new run
+    // holds no address, and the child then starts a background command.
+    await start($, clock)
+    await clock.advance(1000)
+    await spawning
+    await clock.settle()
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+    // The new run ends its turn at rest while its child works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, RESPAWNED)
+    expect(told(router).slice(before)).toEqual([
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} parked background`,
+    ])
+  })
+
 test('a subagent\'s call that starts while the reports are off parks no agent once they are on again', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
