@@ -2026,6 +2026,30 @@ test('a background command of a subagent\'s call that returns after a tick relea
   expect(states(router).at(-1)).toBe(`state agent-1 parked background ${T0 + 25000 + 1800000}`)
 })
 
+test('a background command of a subagent\'s call that returns after a tick released it is filed for no agent',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    await spawn($, clock)
+    const { land, ran } = heldCall($, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+    await clock.settle()
+    // A tick reads a list without the subagent and releases it, and nothing gives the id a record again.
+    router.setAgents([])
+    await clock.advance(25000)
+    land()
+    await ran
+    await clock.settle()
+    await complete($, clock)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      'agent_start agent-1',
+      'state agent-1 released',
+      'state main idle',
+    ])
+  })
+
 test('a background command of a teammate\'s call whose result is filed while a new run takes the name ' +
   'is not the new run\'s', CONFIGURED, async ($, on) => {
   mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
