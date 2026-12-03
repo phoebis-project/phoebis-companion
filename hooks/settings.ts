@@ -1,7 +1,7 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 
 // The settings layer and the helpers the hooks modules share. It imports nothing of the lifecycle, so the allowance
-// tool, which runs with the reports switched off, depends on none of it.
+// tool, which runs with the reports switched off, depends on nothing of the lifecycle.
 
 const CREDENTIAL = 'a URL with a username or password'
 const FRAGMENT = 'a URL with a fragment'

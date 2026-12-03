@@ -348,7 +348,8 @@ function ofType(type: string | undefined, value: unknown): boolean {
   return true
 }
 
-// The router's decoder, so a body the router would refuse is refused here with the same code.
+// The router's decoder for the bodies that the mod writes: one of them that the router would refuse is refused here
+// with the same code. For a body that the mod never writes, the answer can differ from the router's.
 function invalid(body: Record<string, unknown>): string | undefined {
   if (body.protocol !== 1) return body.protocol === undefined ? 'invalid_event' : 'unsupported_protocol'
   const fields = EVENT_FIELDS[String(body.event)]
@@ -399,7 +400,7 @@ export function heldClock(on: On, options?: MockClockOptions): { clock: MockCloc
   type Hold = { started: boolean; answered: Promise<void> }
   let hold: Hold | undefined
   // The mock clock registers its hooks on the `on` that it is handed. A second hook on `clock.now` cannot stand beside
-  // it, so each registration goes on to the test's `on` behind a wrapper that waits where a read is held.
+  // the clock's own, so each registration goes on to the test's `on` behind a wrapper that waits where a read is held.
   const wrapping = ((...registration: unknown[]) => {
     const hook = registration.pop() as (...args: unknown[]) => unknown
     const wrapped = async (...args: unknown[]): Promise<unknown> => {
@@ -792,14 +793,10 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     }
     const denial = identityWriteDenials.shift()
     if (denial !== undefined) return { deny: denial }
-    const under = id
-    const land = (): { value: { isSet: boolean; version: number } } => {
-      identities.set(under, e.value as Identity)
-      stateVersion += 1
-      router.state = e.value as Identity
-      return { value: { isSet: true, version: stateVersion } }
-    }
-    return land()
+    identities.set(id, e.value as Identity)
+    stateVersion += 1
+    router.state = e.value as Identity
+    return { value: { isSet: true, version: stateVersion } }
   })
   on('store.get', async (_$, e) => {
     router.reached.push('store.get')
