@@ -268,6 +268,17 @@ jq -e --arg name "$entry" '.plugins[] | select(.name == $name) | .source == {sou
   sha: "0123456789abcdef0123456789abcdef01234567"}' "$dir/new.json" > /dev/null \
   || fail "a release of 0.2.0 over a catalog that names 0.1.1 wrote another source"
 
+# A dry run prints the entry that a release of the manifest's version would write, and the person who releases reads
+# that line ahead of the tag.
+dir=$(new_catalog '"0.1.1"')
+run_entry "$dir" workflow_dispatch 0.2.0
+expect_status "a dispatch of 0.2.0 over a catalog that names 0.1.1" 0
+printed='{"description":"An invented description of one line","source":{"source":"url",'
+printed+='"url":"https://git.example/example-owner/example.git","ref":"0.2.0",'
+printed+='"sha":"0123456789abcdef0123456789abcdef01234567"}}'
+grep -Fqx -- "$printed" "$tmp/block.log" \
+  || fail "a dispatch of 0.2.0 over a catalog that names 0.1.1 printed no entry of the release"
+
 # A catalog that names the tag at the run's commit is one that this release's run wrote already, so a second run of the
 # job ends green.
 dir=$(new_catalog '"0.2.0"' 0123456789abcdef0123456789abcdef01234567)
