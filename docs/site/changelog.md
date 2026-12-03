@@ -18,6 +18,8 @@ version in the plugin's manifest.
   run takes the name, as the Reports page says of a loop whose starter is gone.
 - With agent teams, a teammate that is started again under its name and rests while a teammate of its own works is
   reported as parked, where it was reported as released.
+- A background command that a subagent or a teammate starts while the reports are off no longer parks the main agent
+  once they are on again.
 
 ## 0.1.1
 

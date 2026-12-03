@@ -1734,7 +1734,9 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   on('tool.call', async ($, e, next) => {
     // A call another plugin raised is not the model's work, though what it starts belongs to the session.
     const raised = next.origin.plugin !== 'engine'
-    let counted: Counted | undefined = { agentId: MAIN, heldBy: undefined }
+    // A call that starts while reporting is off is judged by no list read. One with no agent id is main's own, and one
+    // that names an agent counts for none, since main did not start it.
+    let counted: Counted | undefined = e.agentId === undefined ? { agentId: MAIN, heldBy: undefined } : undefined
     if (live()) {
       counted = await attribute($, e.agentId)
       if (!raised && counted !== undefined) busy(counted.agentId)

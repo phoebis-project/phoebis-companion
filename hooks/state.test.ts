@@ -2693,6 +2693,45 @@ test('a list read that moves a teammate\'s address to a resting run leaves a chi
     ])
   })
 
+test('a subagent\'s call that starts while the reports are off parks no agent once they are on again', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    await spawn($, clock)
+    // The router refuses the next prompt's report, which turns the reports off for the process.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    const { land, ran } = heldCall($, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+    await clock.settle()
+    // A start under the same id finds the key accepted and turns the reports on again while the call is out.
+    await start($, clock)
+    land()
+    await ran
+    await clock.settle()
+    router.setAgents([{ id: 'agent-1', status: 'idle' }])
+    await complete($, clock, 'agent-1')
+    await complete($, clock)
+    expect(states(router).slice(-2)).toEqual(['state agent-1 released', 'state main idle'])
+  })
+
+test('main\'s own call that starts while the reports are off parks main once they are on again', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    const { land, ran } = heldCall($, router, bash('bg-1')[0], bash('bg-1')[1])
+    await clock.settle()
+    await start($, clock)
+    land()
+    await ran
+    await clock.settle()
+    await complete($, clock)
+    expect(states(router).at(-1)).toBe(`state main parked background ${T0 + 1800000}`)
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
