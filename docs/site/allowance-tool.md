@@ -46,12 +46,12 @@ window's with the account's subscription end counted only while it lies ahead, a
 `binding_window` and `runway_minutes` read `null` where no window binds the pin.
 
 A model reads the answer for pace alone. A window's `fit` says whether new work has room on it, and `fits` leaves room
-for a long run or a fan-out. A `null` runway means that nothing burns, or that the window resets or the account's
-subscription ends before the share reaches the ceiling. A short runway on the account a pin names means the pool is
-close to its ceiling on that window at the current burn, and the model can finish its work before then, wait for the
-reset where `horizon_at` names one, or spread its work out. Where `horizon_at` names the account's subscription end, the
-quota left on the window is lost there. The router keeps the final say on placement: the tool steers no placement, no
-pin and no shedding round.
+for a long run or a fan-out. A `null` runway means that nothing burns, that the window resets or the account's
+subscription ends before the share reaches the ceiling, or, for a pin, that no window binds it. A short runway on the
+account a pin names means the pool is close to its ceiling on that window at the current burn, and the model can finish
+its work before then, wait for the reset where `horizon_at` names one, or spread its work out. Where `horizon_at` names
+the account's subscription end, the quota left on the window is lost there. The router keeps the final say on placement:
+the tool steers no placement, no pin and no shedding round.
 
 The accounts are pseudonymous. An account's `id` is eight lowercase hexadecimal characters, a keyed digest of the
 account's id under a key the router derives from its storage key, so the pseudonym is the same across sessions and
