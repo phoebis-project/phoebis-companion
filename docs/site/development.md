@@ -63,12 +63,13 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
 2. Wait for a green run of the `Tests` workflow at the commit on `main` that the release will name. The run holds the
    three commands of [Verify](#verify).
 3. Run the manual dispatch (Actions, Release, Run workflow) on `main` as the dry run. The dispatch runs at the head of
-   `main`, so compare the commit of its run with the commit of the green `Tests` run of step 2. Where `main` moved on in
-   between, go back to step 2 for the new head. The dry run proves the guard, the App's token and the read of the
-   catalog: the job `catalog` prints the entry that a release of the manifest's version would write, or, for a version
-   with a suffix, a line that says a release of that version writes nothing, and the job writes nothing.
+   `main`, so compare the commit of the dispatch's run with the commit of the green `Tests` run of step 2. Where `main`
+   moved on in between, go back to step 2 for the new head. The dry run proves the guard, the App's token and the read
+   of the catalog: the job `catalog` prints the entry that a release of the manifest's version would write, or, for a
+   version with a suffix, a line that says a release of that version writes nothing, and the job writes nothing.
 4. Create the release on GitHub with the tag `X.Y.Z`, no `v` prefix, at the commit that the dry run proved, with the
-   version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the workflow.
+   version as its title and a link to the [changelog](changelog.md) in its notes. Publishing it starts the `Release`
+   workflow.
 5. The workflow's guard refuses the release when the manifest states no version
    (`.claude-plugin/plugin.json states no version`) or states one that is not `X.Y.Z` or `X.Y.Z-suffix`, which holds for
    a number with a leading zero, for an empty part of a suffix and for a line break at the value's end too
@@ -94,8 +95,10 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
 No step by hand follows a release but the one of step 5 for a cancelled job `catalog`: the catalog names the release
 once its run ends, and a checkout of the catalog takes the workflow's commit with a fast-forward pull. A release whose
 run fails for a reason in its commit keeps its tag on that commit, and the correction ships as the next patch version,
-whether or not the run wrote the catalog. The repository is public, so GitHub serves the tag and its source archive from
-the publication on, and a reader who took them keeps that tree under the version. Where the failed run wrote nothing,
-the catalog keeps naming the release ahead of it until the run of the next patch version writes. A change that a user
-sees writes its entry under `## Unreleased`, the first section of the [changelog](changelog.md), and step 1 renames that
-heading to the version.
+whether or not the run wrote the catalog. The same holds where the tag stands at a commit of another version: the guard
+refuses the release, the tag stays on that commit, and the next patch version is released from the right commit. The
+repository is public, so GitHub serves the tag and its source archive from the publication on, and a reader who took
+them keeps that tree under the version. The changelog section of the failed version stays as the tree at its tag holds
+it, and the next patch version gets a section of its own. Where the failed run wrote nothing, the catalog keeps naming
+the release ahead of it until the run of the next patch version writes. A change that a user sees writes its entry under
+`## Unreleased`, the first section of the [changelog](changelog.md), and step 1 renames that heading to the version.
