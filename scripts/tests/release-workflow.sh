@@ -131,7 +131,7 @@ new_catalog() {
   jq -n --arg name "$entry" --argjson ref "$1" '{plugins: [{
     name: $name,
     description: "An earlier description",
-    source: {source: "url", url: "https://git.example/example-owner/example.git", ref: $ref,
+    source: {source: "url", url: "https://git.example/example-owner/earlier.git", ref: $ref,
       sha: "89abcdef0123456789abcdef0123456789abcdef"}
   }]}' > "$dir/old.json"
   echo "$dir"
@@ -208,8 +208,8 @@ expect_status "a dispatch of a version that ends in a line break" 1
 
 block catalog entry > "$tmp/entry.sh"
 
-# The tag and the commit differ from the ones of each catalog sample, so a read of the written entry can tell the run's
-# values from the earlier ones.
+# The tag, the commit and the address differ from the ones of each catalog sample, so a read of the written entry can
+# tell the run's values from the earlier ones.
 run_entry() {
   run_block "$tmp/entry.sh" "$1" DESCRIPTION="An invented description of one line" EVENT="$2" \
     SHA=0123456789abcdef0123456789abcdef01234567 TAG=0.2.0 URL=https://git.example/example-owner/example.git
