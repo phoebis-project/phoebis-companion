@@ -238,6 +238,12 @@ run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=true TAG=0.2.0
 expect_status "a release of 0.2.0 marked as a prerelease" 0
 expect_output "a release of 0.2.0 marked as a prerelease" full=false
 
+# A tag with a suffix names a prerelease whether or not the release carries the mark, so the guard writes full=false.
+tree=$(new_tree 0.2.0-rc.1 0.2.0-rc.1)
+run_block "$tmp/decide.sh" "$tree" EVENT=release PRERELEASE=false TAG=0.2.0-rc.1
+expect_status "a release of 0.2.0-rc.1 that is not marked as a prerelease" 0
+expect_output "a release of 0.2.0-rc.1 that is not marked as a prerelease" full=false
+
 block catalog entry > "$tmp/entry.sh"
 
 # The run's commit and address differ from the ones that new_catalog invents for a sample, so a read of the written
@@ -283,6 +289,12 @@ expect_no_output "a release of 0.2.0-rc.1 over a catalog that names 0.1.1" write
 dir=$(new_catalog '"0.2.0"' 0123456789abcdef0123456789abcdef01234567)
 run_entry "$dir" release 0.2.0
 expect_status "a release of 0.2.0 over a catalog that names 0.2.0 at the run's commit" 0
+
+# Where the catalog names the tag at another commit, the tag moved behind the catalog, and the release stops red at the
+# check that the catalog moves forward alone.
+dir=$(new_catalog '"0.2.0"')
+run_entry "$dir" release 0.2.0
+expect_status "a release of 0.2.0 over a catalog that names 0.2.0 at another commit" 1
 
 # Versions rank by their numbers, so 0.10.0 is above 0.9.0, where a sort by text puts it below.
 dir=$(new_catalog '"0.9.0"')
