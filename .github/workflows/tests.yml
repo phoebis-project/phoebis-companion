@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step needs the job's token, and the next step runs a script that it downloads, so the clone keeps
+          # none.
+          persist-credentials: false
       # The job reads no secret and signs in nowhere, so a pull request from a fork runs it as each other does. The
       # script is saved first, so a failed download ends the step and no empty script runs.
       - name: Install Claude Code
@@ -30,6 +34,14 @@ jobs:
           # switch also blocks the install command that the script runs, so it is set here, once the pinned version
           # stands, for the steps behind this one.
           echo "DISABLE_UPDATES=1" >> "$GITHUB_ENV"
+      # The installer is the one input of the job that no pin holds. The output's first word is the build's version, and
+      # the compare takes that whole word, so a build whose version only starts with the pinned digits fails too.
+      - name: Check the installed build
+        run: |
+          installed=$(claude --version)
+          echo "$installed"
+          [ "${installed%% *}" = "$CLAUDE_CODE_VERSION" ] \
+            || { echo "claude --version does not name the pinned version $CLAUDE_CODE_VERSION"; exit 1; }
       # Each check is a step of its own, so a red run names the one that failed.
       - run: claude plugin validate .
       - run: claude plugin validate --strict .
