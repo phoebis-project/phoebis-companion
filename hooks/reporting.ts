@@ -507,7 +507,6 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
         if (child.status !== 'idle') adopt(wire, child, 'busy')
         continue
       }
-      if (held.parent === agent.id) continue
       held.parent = agent.id
     }
   }
