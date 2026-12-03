@@ -125,6 +125,7 @@ test('a query in ANTHROPIC_BASE_URL stops the start before any request, and the 
     expect(router.gets).toEqual([])
     expect(router.requests).toEqual([])
     expect(router.logs.map((line) => line.to)).toEqual(['transcript'])
+    expect(router.logs[0]?.text).toContain('is not usable (a URL with a query)')
     expect(router.toasts).toHaveLength(1)
     const shown = JSON.stringify({ logs: router.logs, toasts: router.toasts })
     expect(shown).not.toContain('url-secret')
