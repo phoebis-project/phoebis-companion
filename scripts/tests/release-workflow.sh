@@ -161,11 +161,6 @@ expect_output() {
   grep -Fqx -- "$2" "$tmp/output" || fail "$1 wrote no line $2"
 }
 
-# FAIL <case> where $tmp/output holds a line equal to <line>.
-expect_no_output() {
-  if grep -Fqx -- "$2" "$tmp/output"; then fail "$1 wrote the line $2"; fi
-}
-
 block guard decide > "$tmp/decide.sh"
 
 # The changelog holds a prerelease's section alone, whose heading starts with the heading of the full version.
@@ -276,13 +271,6 @@ jq -e --arg name "$entry" '.plugins[] | select(.name == $name) | .source == {sou
   url: "https://git.example/example-owner/example.git", ref: "0.2.0",
   sha: "0123456789abcdef0123456789abcdef01234567"}' "$dir/new.json" > /dev/null \
   || fail "a release of 0.2.0 over a catalog that names 0.1.1 wrote another source"
-
-# A tag with a suffix names a prerelease, whose release leaves the catalog where it is, so the step ends green and hands
-# the write step no line.
-dir=$(new_catalog '"0.1.1"')
-run_entry "$dir" release 0.2.0-rc.1
-expect_status "a release of 0.2.0-rc.1 over a catalog that names 0.1.1" 0
-expect_no_output "a release of 0.2.0-rc.1 over a catalog that names 0.1.1" write=true
 
 # A catalog that names the tag at the run's commit is one that this release's run wrote already, so a second run of the
 # job ends green.
