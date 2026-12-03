@@ -696,6 +696,18 @@ test('a detached HEAD and a failed call send no branch, and a branch leaves with
     expect(gitRuns(router)).toEqual([GIT, GIT, GIT])
   })
 
+test('a session with a repository and no working directory reports its branch', PLACED, async ($, on) => {
+  // The read of the working directory answers nothing, and the repository read names the storefront.
+  const { clock, router } = host(on, { place: { branch: 'main', repo: STOREFRONT.repo, root: STOREFRONT.root } })
+  await start($, clock)
+  expect(facts(router)).toEqual([{
+    branch: 'main',
+    project: '/home/dev/work/storefront',
+    repository: 'git.example/acme/storefront',
+    repository_root: '/home/dev/work/storefront',
+  }])
+})
+
 test('a prompt passes down its chain while git has not answered', PLACED, async ($, on) => {
   const { clock, router } = host(on, { place: STOREFRONT })
   router.answerGit(() => new Promise<GitAnswer>(() => undefined))
