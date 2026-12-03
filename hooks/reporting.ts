@@ -144,9 +144,9 @@ type Model = {
   // Each teammate's address with the client id that holds it. A teammate's events and list row name it by the client
   // id, while its requests carry the address, so the router files it under the address and the model keys it there too.
   addresses: Map<string, string>
-  // The client ids that a spawn answer gave an address and that no read of the client's list has named since. A list
-  // the client answered before the spawn holds no row of the new run, and that is no sign the run left, so such a list
-  // leaves the address with it.
+  // The client ids that a spawn answer gave an address, that no read of the client's list has named since and whose run
+  // the mod has not released. A list the client answered before the spawn holds no row of the new run, and that is no
+  // sign the run left, so such a list leaves the address with it.
   spawnedHolders: Set<string>
   // Counts the asks and the arrivals of the list reads and the spawn answers of this load, in the order in which the
   // mod asked or was answered.
@@ -369,6 +369,10 @@ function dropCommands(owner: AgentRecord, drop: (task: SavedTask) => boolean): v
 
 function release(agentId: string, keptBy?: string): void {
   if (agentId === MAIN) return
+  // The mod ends this run itself, so its client id is no holder that a list has yet to name: the row of a later run
+  // under the name takes the address.
+  const holder = model.addresses.get(agentId)
+  if (holder !== undefined) model.spawnedHolders.delete(holder)
   const unsent = session !== undefined && !session.announced.has(agentId)
   const earlier = releaseQueued(agentId)
   const known = model.agents.delete(agentId)

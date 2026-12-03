@@ -2484,6 +2484,28 @@ test('a call whose second list answer lacks its row counts for no agent', CONFIG
   expect(told(router)).toEqual(['session_start', 'activity main prompt', 'state main idle'])
 })
 
+test('a list read gives a released teammate\'s address to a new run under its name', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+  await spawn($, clock)
+  // No list read has named the run's row, and a tick's read lacks it, so the mod releases the run.
+  router.setAgents([])
+  await clock.advance(25000)
+  // The mod met no spawn answer of the new run. Its first step reads a list that names it at work under the name.
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+  await step($, clock, RESPAWNED)
+  expect(told(router)).toEqual([
+    'session_start',
+    'activity main prompt',
+    `agent_start ${ADDRESS}`,
+    `state ${ADDRESS} released`,
+    `agent_start ${ADDRESS}`,
+    `state ${ADDRESS} busy`,
+  ])
+})
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
