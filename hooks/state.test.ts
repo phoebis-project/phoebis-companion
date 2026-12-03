@@ -2367,6 +2367,123 @@ test('a turn-end list answer behind a new run under the teammate\'s name rests n
     expect(told(router).slice(before)).toEqual([])
   })
 
+test('a call whose own list read the order held back is filed for its teammate behind one more read', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The mod never met a spawn's answer under the name. A loop that the list does not name asks for the list while the
+    // earlier run is its one row, and the host holds that read.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    const landFirst = router.holdList()
+    const first = heldStep($, 'fork-1')
+    await clock.settle()
+    // The earlier run left the list. The new run's call asks next, and the host holds that read with the new run as
+    // its one row.
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+    const landSecond = router.holdList()
+    router.answerTool(() => bash('bg-1')[1])
+    const ran = $.tool.call({ tool_use_id: 'toolu_held_back', ...bash('bg-1')[0], agentId: RESPAWNED } as
+      Parameters<Engine['tool']['call']>[0])
+    await clock.settle()
+    // The first read lands and gives the address to the earlier run, and the call's read lands behind it.
+    landFirst()
+    await first
+    landSecond()
+    await ran
+    await clock.settle()
+    await step($, clock, RESPAWNED)
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} parked background ${T0 + 1800000}`,
+    ])
+  })
+
+test('a call whose second list read does not answer counts for no agent', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  const landFirst = router.holdList()
+  const first = heldStep($, 'fork-1')
+  await clock.settle()
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+  const landSecond = router.holdList()
+  router.answerTool(() => bash('bg-1')[1])
+  const ran = $.tool.call({ tool_use_id: 'toolu_unread', ...bash('bg-1')[0], agentId: RESPAWNED } as
+    Parameters<Engine['tool']['call']>[0])
+  await clock.settle()
+  landFirst()
+  await first
+  // The host refuses the read that the mod asks behind the held one.
+  router.denyList('another hook refuses the read')
+  landSecond()
+  await ran
+  await clock.settle()
+  await complete($, clock)
+  expect(told(router)).toEqual(['session_start', 'activity main prompt', 'state main idle'])
+})
+
+test('a call\'s second list answer for a session that a clear replaced starts no agent', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    const landFirst = router.holdList()
+    const first = heldStep($, 'fork-1')
+    await clock.settle()
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+    const landSecond = router.holdList()
+    router.answerTool(() => bash('bg-1')[1])
+    const ran = $.tool.call({ tool_use_id: 'toolu_cleared', ...bash('bg-1')[0], agentId: RESPAWNED } as
+      Parameters<Engine['tool']['call']>[0])
+    await clock.settle()
+    landFirst()
+    await first
+    // The host holds the read that the mod asks behind the held one, and a clear puts another session in place.
+    const landAgain = router.holdList()
+    landSecond()
+    await clock.settle()
+    await end($, clock, 'clear', 'session-a')
+    router.setId('session-b')
+    await submit($, clock, 'composer')
+    landAgain()
+    await ran
+    await clock.settle()
+    expect(under(router, 'session-b')).toEqual(['session_start', 'activity main prompt'])
+  })
+
+test('a call whose second list answer lacks its row counts for no agent', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  const landFirst = router.holdList()
+  const first = heldStep($, 'fork-1')
+  await clock.settle()
+  router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+  const landSecond = router.holdList()
+  router.answerTool(() => bash('bg-1')[1])
+  const ran = $.tool.call({ tool_use_id: 'toolu_gone', ...bash('bg-1')[0], agentId: RESPAWNED } as
+    Parameters<Engine['tool']['call']>[0])
+  await clock.settle()
+  landFirst()
+  await first
+  // The read that the mod asks behind the held one answers a list that holds no row.
+  router.setAgents([])
+  landSecond()
+  await ran
+  await clock.settle()
+  await complete($, clock)
+  expect(told(router)).toEqual(['session_start', 'activity main prompt', 'state main idle'])
+})
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)

@@ -435,12 +435,14 @@ function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo)
 // row's parent as an address and the parent's own row gives that address. The host answers its list reads in no stated
 // order, so a read that was asked ahead of the arrival that gave an address to its holder and that holds no row of that
 // holder says nothing about it. A read that lists the holder's own row shows whether the holder ended, whatever the
-// read's number, so a live row takes the address from an ended holder that the same read lists.
-function noteTeammates(rows: AgentInfo[], order: number): void {
+// read's number, so a live row takes the address from an ended holder that the same read lists. The step answers the
+// client ids of the rows that the compare held back, so a caller that judges one of them asks again.
+function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
+  const heldBack = new Set<string>()
   const arrived = ++model.order
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
-  if (!rows.some((row) => row.teammateId !== undefined)) return
+  if (!rows.some((row) => row.teammateId !== undefined)) return heldBack
   for (const row of parentsFirst(rows, (row) => row)) {
     const address = row.teammateId
     if (address === undefined) continue
@@ -453,7 +455,10 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
     const left = holderRow === undefined ? !model.spawnedHolders.has(holder) : ENDED.has(holderRow.status)
     if (!LIVE.has(row.status) || !left) continue
     const given = model.given.get(address)
-    if (holderRow === undefined && given !== undefined && given > order) continue
+    if (holderRow === undefined && given !== undefined && given > order) {
+      heldBack.add(row.id)
+      continue
+    }
     if (row.status === 'idle' || !model.agents.has(address)) {
       // A run at rest holds no record, so no parent keeps an entry for it, and a move with no record releases nothing.
       giveAddress(address, row.id, undefined, arrived)
@@ -465,6 +470,7 @@ function noteTeammates(rows: AgentInfo[], order: number): void {
     adopt(address, row, 'busy')
     report(address, 'busy')
   }
+  return heldBack
 }
 
 // The agent a list row stands for. A row whose address another client id holds stands for none, so it starts, rests
@@ -524,11 +530,24 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
     return { agentId: id, heldBy: model.addresses.get(id) }
   }
   const record = session
-  const { order, rows: listed } = await agentList($)
+  const first = await agentList($)
   // The list answers for the session that asked. Under a session a clear or a resume put in its place, an adoption
   // would start the earlier session's agent on the router, so the event counts for no agent.
   if (session !== record) return undefined
-  if (listed !== undefined) noteTeammates(listed, order)
+  let listed = first.rows
+  // An answer that was asked ahead of the arrival which gave the address says nothing about the holder, so the compare
+  // holds the move of the event's own live row back. One more read, asked behind that arrival, settles the row in this
+  // step, so a call's result is filed for the run that made it. A second read that does not answer judges nothing, and
+  // the event counts for no agent.
+  if (listed !== undefined && noteTeammates(listed, first.order).has(agentId)) {
+    const second = await agentList($)
+    if (session !== record || second.rows === undefined) return undefined
+    noteTeammates(second.rows, second.order)
+    listed = second.rows
+    // A second answer without the event's row says nothing of the run that the first answer listed live, so the event
+    // counts for no agent, as it does where the second read does not answer.
+    if (!listed.some((agent) => agent.id === agentId)) return undefined
+  }
   const info = listed?.find((agent) => agent.id === agentId)
   if (info !== undefined) {
     const wire = rowWire(info)

@@ -8,6 +8,8 @@ version in the plugin's manifest.
 
 - An agent whose next turn starts while the client's agent list still answers the end of its last turn stays reported
   as busy, where the late answer reported it at rest or as released.
+- With agent teams, a tool call of a teammate that was started again under its name counts for that teammate where the
+  client's agent list answers out of order, so its background command keeps it parked.
 
 ## 0.1.1
 
