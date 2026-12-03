@@ -2216,6 +2216,34 @@ test('a subagent parked behind a failed turn-end read parks again at the end of 
     ])
   })
 
+test('a subagent parked at a listed turn end parks again at the end of its workflow agent\'s turn', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    await spawn($, clock)
+    await step($, clock, 'agent-1')
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+    // A workflow's agent under the subagent: its steps and its turn end count for the subagent.
+    await $.agent.spawn({
+      prompt: '',
+      description: '',
+      subagentType: 'general-purpose',
+      workflow: { runId: 'wf_1', agentIndex: 1 },
+      parentAgentId: 'agent-1',
+    } as Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // The subagent's turn ends on a list that reads it at rest.
+    router.setAgents([{ id: 'agent-1', status: 'idle' }])
+    await complete($, clock, 'agent-1')
+    await step($, clock, 'agent-2')
+    await complete($, clock, 'agent-2')
+    expect(states(router).slice(-2)).toEqual([
+      'state agent-1 busy',
+      `state agent-1 parked background ${T0 + 1800000}`,
+    ])
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
