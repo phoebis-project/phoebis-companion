@@ -2506,6 +2506,47 @@ test('a list read gives a released teammate\'s address to a new run under its na
   ])
 })
 
+test('a spawn answer that arrives behind its run\'s end takes no address from the run in its place', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The client answers the first run's spawn a second later. Meanwhile a step of that run meets its address in the
+    // list.
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: TEAMMATE, teammateId: ADDRESS }
+    })
+    const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore' } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    await step($, clock, TEAMMATE)
+    // The first run ends, and a new run under the name takes a step and starts a background command.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await step($, clock, RESPAWNED)
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: RESPAWNED }, bash('bg-1')[1])
+    // The first run's spawn answer lands behind its run's end.
+    await clock.advance(1000)
+    await spawning
+    await clock.settle()
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} parked background ${T0 + 1800000}`,
+    ])
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
@@ -2541,7 +2582,8 @@ const SECOND = 'btwin-3c5d7e9f1a2b4c6d'
 const SECOND_RESPAWNED = 'btwin-8e6f4a2c0b1d3f5e'
 const SECOND_ADDRESS = 'second@session-22222222'
 
-test('a list read that moves a teammate\'s address leaves its resting parent parked on it', CONFIGURED,
+test('a list read that moves a teammate\'s address leaves its resting parent parked on it, and a later read that ' +
+  'shows the new run ended releases that parent', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
     await start($, clock)

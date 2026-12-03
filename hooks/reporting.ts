@@ -148,6 +148,9 @@ type Model = {
   // the mod has not released. A list the client answered before the spawn holds no row of the new run, and that is no
   // sign the run left, so such a list leaves the address with it.
   spawnedHolders: Set<string>
+  // The client ids that held an address in this load and lost it to another client id. A spawn answer for one of them
+  // arrives behind its run's end, so it names no holder.
+  displaced: Set<string>
   // Counts the asks and the arrivals of the list reads and the spawn answers of this load, in the order in which the
   // mod asked or was answered.
   order: number
@@ -285,6 +288,7 @@ function freshModel(): Model {
     released: new Set(),
     addresses: new Map(),
     spawnedHolders: new Set(),
+    displaced: new Set(),
     order: 0,
     given: new Map(),
   }
@@ -412,6 +416,7 @@ function giveAddress(address: string, clientId: string, parent: string | undefin
   const holder = model.addresses.get(address)
   if (holder !== undefined && holder !== clientId) {
     model.spawnedHolders.delete(holder)
+    model.displaced.add(holder)
     const earlier = model.agents.get(address)
     if (earlier !== undefined) release(address, earlier.parent === parent ? parent : undefined)
   }
@@ -673,8 +678,10 @@ function spawned(clientId: string, agentId: string, parentId: string): void {
     model.agents.set(agentId, freshRecord(agentId, 'busy', parentId))
     announce(agentId)
   } else {
-    // A step of the run's own loop, a list read that moved its address or a call that another plugin raised gave the
-    // run its record before its spawn answered. The first two also gave it its start, and the third adopted it at rest.
+    // A step of the run's own loop, a list read that moved its address, a call that another plugin raised or a
+    // registration's answer gave the run its record before its spawn answered. The first two also gave it its start,
+    // the third adopted it at rest, and the fourth adopted a run that the router held, busy or at rest as the client's
+    // list read it.
     agent.parent = parentId
   }
   const parent = model.agents.get(parentId)
@@ -1723,7 +1730,9 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
       // A workflow's agent is a loop the client's list never names, so it works for its parent.
       if (e.workflow !== undefined) {
         model.unlisted.set(agentId, parent)
-      } else {
+      } else if (!model.displaced.has(agentId)) {
+        // A client id that lost its address in this load gets its spawn answer behind its run's end. The address
+        // belongs to the run that took it, so the late answer gives nothing and starts no run.
         const address = field(r, 'teammateId')
         if (typeof address === 'string') {
           giveAddress(address, agentId, parent, ++model.order)

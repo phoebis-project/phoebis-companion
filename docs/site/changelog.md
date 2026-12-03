@@ -12,6 +12,8 @@ version in the plugin's manifest.
   client's agent list answers out of order, so its background command keeps it parked.
 - With agent teams, a teammate that is started again under its name is reported from its first events where the mod had
   released the earlier run.
+- With agent teams, a spawn answer that arrives after its run ended no longer takes the name from the teammate that
+  was started in its place.
 
 ## 0.1.1
 
