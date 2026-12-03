@@ -2547,6 +2547,75 @@ test('a spawn answer that arrives behind its run\'s end takes no address from th
     ])
   })
 
+test('a workflow agent of a teammate\'s earlier run rests nothing of the run that took the name', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    // The teammate starts a workflow's agent, whose events count for it. The host names that agent `agent-2`.
+    await $.agent.spawn({
+      prompt: '',
+      description: '',
+      subagentType: 'general-purpose',
+      workflow: { runId: 'wf_1', agentIndex: 1 },
+      parentAgentId: TEAMMATE,
+    } as Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // A new run takes the name, and the earlier run's workflow agent ends its turn.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    await complete($, clock, 'agent-2')
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+    ])
+  })
+
+test('a teammate\'s own late spawn answer leaves its workflow agent with it', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  await submit($, clock, 'composer')
+  // The client answers the teammate's spawn a second later. Meanwhile a step of the run meets its address in the list.
+  router.answerSpawn(async () => {
+    await clock.sleep(1000)
+    return { agentId: TEAMMATE, teammateId: ADDRESS }
+  })
+  const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore' } as
+    Parameters<Engine['agent']['spawn']>[0])
+  await clock.settle()
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+  await step($, clock, TEAMMATE)
+  // The teammate starts a workflow's agent, whose events count for it. The host numbers a spawn when it answers, so it
+  // names that agent `agent-1` while the teammate's own spawn waits.
+  await $.agent.spawn({
+    prompt: '',
+    description: '',
+    subagentType: 'general-purpose',
+    workflow: { runId: 'wf_1', agentIndex: 1 },
+    parentAgentId: TEAMMATE,
+  } as Parameters<Engine['agent']['spawn']>[0])
+  await clock.settle()
+  // The held answer names the address's holder again, and the workflow agent then starts a background command.
+  await clock.advance(1000)
+  await spawning
+  await clock.settle()
+  await call($, clock, router, { ...bash('bg-1')[0], agentId: 'agent-1' }, bash('bg-1')[1])
+  router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+  await complete($, clock, TEAMMATE)
+  expect(told(router)).toEqual([
+    'session_start',
+    'activity main prompt',
+    `agent_start ${ADDRESS}`,
+    `state ${ADDRESS} busy`,
+    `state ${ADDRESS} parked background ${T0 + 1000 + 1800000}`,
+  ])
+})
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)

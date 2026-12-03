@@ -417,6 +417,9 @@ function giveAddress(address: string, clientId: string, parent: string | undefin
   if (holder !== undefined && holder !== clientId) {
     model.spawnedHolders.delete(holder)
     model.displaced.add(holder)
+    // A workflow's agent that the earlier run started is no work of the run that takes the address, so it counts for
+    // main from here, as a loop does whose starter is gone.
+    for (const [loop, host] of model.unlisted) if (host === address) model.unlisted.set(loop, MAIN)
     const earlier = model.agents.get(address)
     if (earlier !== undefined) release(address, earlier.parent === parent ? parent : undefined)
   }

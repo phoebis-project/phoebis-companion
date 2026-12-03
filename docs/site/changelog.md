@@ -14,6 +14,8 @@ version in the plugin's manifest.
   released the earlier run.
 - With agent teams, a spawn answer that arrives after its run ended no longer takes the name from the teammate that was
   started in its place.
+- With agent teams, a workflow's agent that an earlier run of a teammate started counts for the main agent once a new
+  run takes the name, as the Reports page says of a loop whose starter is gone.
 
 ## 0.1.1
 
