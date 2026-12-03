@@ -490,7 +490,6 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
     giveAddress(address, row.id, parentOf(row), arrived)
     adopt(address, row, 'busy')
-    report(address, 'busy')
   }
   // A child at work that the read names under a run adopted at rest has no record where the read named it first or it
   // has no address, so it is adopted here, as a moved run at work is, and its parent rests parked on it. A child that
@@ -502,7 +501,6 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       const wire = rowWire(child)
       if (wire === undefined || model.agents.has(wire)) continue
       adopt(wire, child, 'busy')
-      report(wire, 'busy')
     }
   }
   restAdopted(resting)
@@ -529,7 +527,8 @@ function rowsByWire(rows: AgentInfo[], order: number): Map<string, AgentInfo> {
 }
 
 // A live agent the mod meets first in the client's list or the router's answer (one that ran before this load, or one
-// resumed after its release) joins its parent's open set, so the parent stays parked on it until it ends.
+// resumed after its release) joins its parent's open set, so the parent stays parked on it until it ends. A run that is
+// adopted at work is announced by the adoption, so no caller can leave the report out.
 function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): AgentRecord {
   const parent = parentOf(info)
   const agent = freshRecord(agentId, state, parent)
@@ -539,6 +538,7 @@ function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): A
   model.agents.set(agentId, agent)
   const owner = model.agents.get(parent)
   if (owner !== undefined) change(owner, () => owner.open.set(agentId, { id: agentId, kind: 'subagent' }))
+  if (state === 'busy') report(agentId, 'busy')
   return agent
 }
 
@@ -856,7 +856,6 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
       continue
     }
     adopt(next.id, next.info, 'busy')
-    report(next.id, 'busy')
   }
   restAdopted(resting)
   for (const agent of [...model.agents.values()]) {
