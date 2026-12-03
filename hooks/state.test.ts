@@ -2381,7 +2381,7 @@ test('a call whose own list read the order held back is filed for its teammate b
     // The earlier run left the list. The new run's call asks next, and the host holds that read with the new run as
     // its one row.
     router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
-    const landSecond = router.holdList()
+    const landOwn = router.holdList()
     router.answerTool(() => bash('bg-1')[1])
     const ran = $.tool.call({ tool_use_id: 'toolu_held_back', ...bash('bg-1')[0], agentId: RESPAWNED } as
       Parameters<Engine['tool']['call']>[0])
@@ -2389,7 +2389,7 @@ test('a call whose own list read the order held back is filed for its teammate b
     // The first read lands and gives the address to the earlier run, and the call's read lands behind it.
     landFirst()
     await first
-    landSecond()
+    landOwn()
     await ran
     await clock.settle()
     await step($, clock, RESPAWNED)
@@ -2413,7 +2413,7 @@ test('a call whose second list read does not answer counts for no agent', CONFIG
   const first = heldStep($, 'fork-1')
   await clock.settle()
   router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
-  const landSecond = router.holdList()
+  const landOwn = router.holdList()
   router.answerTool(() => bash('bg-1')[1])
   const ran = $.tool.call({ tool_use_id: 'toolu_unread', ...bash('bg-1')[0], agentId: RESPAWNED } as
     Parameters<Engine['tool']['call']>[0])
@@ -2422,7 +2422,7 @@ test('a call whose second list read does not answer counts for no agent', CONFIG
   await first
   // The host refuses the read that the mod asks behind the held one.
   router.denyList('another hook refuses the read')
-  landSecond()
+  landOwn()
   await ran
   await clock.settle()
   await complete($, clock)
@@ -2439,7 +2439,7 @@ test('a call\'s second list answer for a session that a clear replaced starts no
     const first = heldStep($, 'fork-1')
     await clock.settle()
     router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
-    const landSecond = router.holdList()
+    const landOwn = router.holdList()
     router.answerTool(() => bash('bg-1')[1])
     const ran = $.tool.call({ tool_use_id: 'toolu_cleared', ...bash('bg-1')[0], agentId: RESPAWNED } as
       Parameters<Engine['tool']['call']>[0])
@@ -2448,7 +2448,7 @@ test('a call\'s second list answer for a session that a clear replaced starts no
     await first
     // The host holds the read that the mod asks behind the held one, and a clear puts another session in place.
     const landAgain = router.holdList()
-    landSecond()
+    landOwn()
     await clock.settle()
     await end($, clock, 'clear', 'session-a')
     router.setId('session-b')
@@ -2468,7 +2468,7 @@ test('a call whose second list answer lacks its row counts for no agent', CONFIG
   const first = heldStep($, 'fork-1')
   await clock.settle()
   router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
-  const landSecond = router.holdList()
+  const landOwn = router.holdList()
   router.answerTool(() => bash('bg-1')[1])
   const ran = $.tool.call({ tool_use_id: 'toolu_gone', ...bash('bg-1')[0], agentId: RESPAWNED } as
     Parameters<Engine['tool']['call']>[0])
@@ -2477,7 +2477,7 @@ test('a call whose second list answer lacks its row counts for no agent', CONFIG
   await first
   // The read that the mod asks behind the held one answers a list that holds no row.
   router.setAgents([])
-  landSecond()
+  landOwn()
   await ran
   await clock.settle()
   await complete($, clock)
