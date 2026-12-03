@@ -2744,9 +2744,9 @@ test('a child that moves under a run adopted at rest keeps a resting main parked
       { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
     ])
     await complete($, clock, TEAMMATE)
-    // The router refuses the next prompt's report, which turns the reports off. The parent wakes and starts the teammate
-    // again under its name while they are off, so neither holds a record, and the new run spawns a teammate of its own
-    // whose answer the client holds for a second.
+    // The router refuses the next prompt's report, which turns the reports off. The parent wakes and starts the
+    // teammate again under its name while they are off, so neither holds a record, and the new run spawns a teammate of
+    // its own whose answer the client holds for a second.
     router.answer(() => ({ status: 401 }))
     await submit($, clock, 'composer')
     router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
