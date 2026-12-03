@@ -61,7 +61,9 @@ guard reads (`.claude-plugin/plugin.json`, the workflow or `docs/site/changelog.
    ahead of a release, and a release reaches one only under a raised version, since Claude Code takes a plugin's version
    from the manifest.
 2. Wait for a green run of the `Tests` workflow at the commit on `main` that the release will name. The run holds the
-   three commands of [Verify](#verify).
+   three commands of [Verify](#verify), a check that the installed client is the pinned build, and
+   `bash scripts/tests/release-workflow.sh`, which runs the guard's step and the catalog step's decision against sample
+   files.
 3. Run the manual dispatch (Actions, Release, Run workflow) on `main` as the dry run. The dispatch runs at the head of
    `main`, so compare the commit of the dispatch's run with the commit of the green `Tests` run of step 2. Where `main`
    moved on in between, go back to step 2 for the new head. The dry run proves the guard, the App's token and the read

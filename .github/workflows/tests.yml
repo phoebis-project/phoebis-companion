@@ -46,3 +46,6 @@ jobs:
       - run: claude plugin validate .
       - run: claude plugin validate --strict .
       - run: claude plugin test .
+      # The repository's own files and the catalog as they stand reach no refusal of the Release workflow's guard or of
+      # its catalog step, so both blocks run here against files that each case writes.
+      - run: bash scripts/tests/release-workflow.sh
