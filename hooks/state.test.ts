@@ -2778,6 +2778,33 @@ test('a child that moves under a run adopted at rest keeps a resting main parked
     expect(told(router).slice(before)).toEqual([`agent_start ${ADDRESS}`, `state ${ADDRESS} parked background`])
   })
 
+test('a list read that moves a teammate\'s address to a resting run parks that run on a resting child that holds its ' +
+  'record', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The teammate's new run spawns a teammate of its own ahead of any read that names the run, and that child starts a
+    // background command.
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, RESPAWNED)
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+    // The child's turn ends while its command runs, and its read is the first that names the new run, at rest under the
+    // earlier one's name.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, SECOND)
+    expect(told(router).slice(before).filter((line) => line.includes(ADDRESS))).toEqual([
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} parked background`,
+    ])
+  })
+
 test('a subagent\'s call that starts while the reports are off parks no agent once they are on again', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
