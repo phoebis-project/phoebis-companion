@@ -43,7 +43,7 @@ until a stop event's background list no longer runs it.
 A Bash call counts as a background command when its result carries `backgroundTaskId`. A tool call that another plugin
 raises marks no agent busy, although a background command or a cron it starts still counts for the session. A loop the
 client's agent list never names, such as a workflow's agent or one of Claude Code's own forks, counts for the agent that
-started it, or for main, and is never reported as an agent.
+started it, or for main where the mod holds no such agent, and is never reported as an agent.
 
 The mod reads `$.session.id()` at session start, at every prompt and at every heartbeat. After a `/clear` or a
 `/resume`, `session.end` ends the registered session at once and no `session.start` follows, so the next prompt that
