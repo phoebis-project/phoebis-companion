@@ -2616,6 +2616,48 @@ test('a teammate\'s own late spawn answer leaves its workflow agent with it', CO
   ])
 })
 
+test('a list read that moves a teammate\'s address to a resting run parks that run on a child that the read names ' +
+  'first', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The teammate is started again under its name and rests, and its new run starts a teammate of its own. No spawn
+    // answer of that child reached the mod, so the heartbeat's read is the first that names it.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    await clock.advance(25000)
+    expect(told(router).filter((line) => !line.includes(SECOND_ADDRESS))).toEqual([
+      ...RESTING_PARENT,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} parked background`,
+    ])
+  })
+
+test('a list read that moves a teammate\'s address to a resting run whose child rests too gives that run no record',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The teammate is started again under its name and rests, and so does the teammate that its new run started. No
+    // spawn answer of that child reached the mod.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: RESPAWNED },
+    ])
+    await clock.advance(25000)
+    expect(told(router)).toEqual([
+      ...RESTING_PARENT,
+      `state ${ADDRESS} released`,
+      'state agent-1 released',
+    ])
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)

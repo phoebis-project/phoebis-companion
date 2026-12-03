@@ -16,6 +16,8 @@ version in the plugin's manifest.
   started in its place.
 - With agent teams, a workflow's agent that an earlier run of a teammate started counts for the main agent once a new
   run takes the name, as the Reports page says of a loop whose starter is gone.
+- With agent teams, a teammate that is started again under its name and rests while a teammate of its own works is
+  reported as parked, where it was reported as released.
 
 ## 0.1.1
 

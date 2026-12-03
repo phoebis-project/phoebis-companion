@@ -455,6 +455,7 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   const byId = new Map(rows.map((agent) => [agent.id, agent]))
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
   if (!rows.some((row) => row.teammateId !== undefined)) return heldBack
+  const resting: AgentRecord[] = []
   for (const row of parentsFirst(rows, (row) => row)) {
     const address = row.teammateId
     if (address === undefined) continue
@@ -471,8 +472,16 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       heldBack.add(row.id)
       continue
     }
+    if (row.status === 'idle' && rows.some((child) => child.parentId === row.id && LIVE.has(child.status))) {
+      // A run at rest whose child the same read lists as live has that child open. It takes its record at rest in this
+      // step, as a registration adopts such a pair, so the child's record finds its parent and the parent stays parked.
+      giveAddress(address, row.id, parentOf(row), arrived)
+      resting.push(adopt(address, row, 'idle'))
+      continue
+    }
     if (row.status === 'idle' || !model.agents.has(address)) {
-      // A run at rest holds no record, so no parent keeps an entry for it, and a move with no record releases nothing.
+      // A run at rest with nothing open holds no record, so no parent keeps an entry for it, and a move with no record
+      // releases nothing.
       giveAddress(address, row.id, undefined, arrived)
       continue
     }
@@ -482,6 +491,19 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     adopt(address, row, 'busy')
     report(address, 'busy')
   }
+  // A child at work that the read names under a run adopted at rest has no record where the read named it first or it
+  // has no address, so it is adopted here, as a moved run at work is, and its parent rests parked on it.
+  for (const agent of resting) {
+    const rowId = model.addresses.get(agent.id)
+    for (const child of rows) {
+      if (child.parentId !== rowId || child.status === 'idle' || !LIVE.has(child.status)) continue
+      const wire = rowWire(child)
+      if (wire === undefined || model.agents.has(wire)) continue
+      adopt(wire, child, 'busy')
+      report(wire, 'busy')
+    }
+  }
+  restAdopted(resting)
   return heldBack
 }
 
@@ -834,16 +856,7 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     adopt(next.id, next.info, 'busy')
     report(next.id, 'busy')
   }
-  // A resting agent parks on a child that the answer holds, which has its record only once the loop is through. A child
-  // that one of its events adopted while the registration's read was out has its record ahead of its parent's, so it
-  // joins the parent's open set here.
-  for (const agent of resting) {
-    if (model.agents.get(agent.id) !== agent) continue
-    for (const child of model.agents.values()) {
-      if (child.parent === agent.id) agent.open.set(child.id, { id: child.id, kind: 'subagent' })
-    }
-    rest(agent)
-  }
+  restAdopted(resting)
   for (const agent of [...model.agents.values()]) {
     if (held.has(agent.id)) continue
     // The router released this run and its record left the engine, so announcing the agent again would hold a slot
@@ -855,6 +868,19 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
       queue.reports = collapse(queue.reports, { event: 'agent_start', agent_id: agent.id })
     }
     restate(agent)
+  }
+}
+
+// A resting agent parks on each child that has its record once the pass that adopted it is through. A child that one of
+// its events adopted while a read was out has its record ahead of its parent's, so it joins the parent's open set here.
+// A resting agent that no child joined holds nothing open, so `rest` releases it.
+function restAdopted(resting: AgentRecord[]): void {
+  for (const agent of resting) {
+    if (model.agents.get(agent.id) !== agent) continue
+    for (const child of model.agents.values()) {
+      if (child.parent === agent.id) agent.open.set(child.id, { id: child.id, kind: 'subagent' })
+    }
+    rest(agent)
   }
 }
 
