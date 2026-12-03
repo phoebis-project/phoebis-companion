@@ -684,9 +684,10 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   // An answer that arrives behind a step of the agent's next turn, or behind another record under the id, describes a
   // turn that is over. It rests and releases nothing, since a release ends the pins of an agent that runs. A step or a
   // registration can give the client id its address while the read is out, and the agent's next turn then runs under
-  // that address, so the test reads both ids.
-  const now = wireOf(clientId)
-  const late = [wire, now].some((id) => model.turning.has(id) || model.agents.get(id) !== ended)
+  // that address. A new run can also take the address from the client id, and its record then stands under the id of
+  // the turn's end. So the test reads both ids.
+  const atAnswer = wireOf(clientId)
+  const late = [wire, atAnswer].some((id) => model.turning.has(id) || model.agents.get(id) !== ended)
   if (listed === undefined) {
     if (ended !== undefined && !late) rest(ended)
     return

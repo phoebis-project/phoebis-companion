@@ -2340,6 +2340,33 @@ test('a turn-end list answer behind a step that gave the teammate its address le
     ])
   })
 
+test('a turn-end list answer behind a new run under the teammate\'s name rests nothing', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The mod meets the teammate first at a turn end that reads it at rest, so its client id holds the address and no
+    // record stands under it.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, TEAMMATE)
+    // Its next turn ends with no step that the mod met, and the host holds that turn end's list read.
+    router.delayList(2000)
+    const ending = $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false,
+      agentId: TEAMMATE })
+    await clock.settle()
+    // Main starts a new run under the name and ends its own turn, parked on that run.
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock)
+    await complete($, clock)
+    // The held read answers with the new run as its one row.
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'running' }])
+    const before = told(router).length
+    await clock.advance(2000)
+    await ending
+    await clock.settle()
+    expect(told(router).slice(before)).toEqual([])
+  })
+
 // A subagent of main that spawned a teammate and rests, parked on that teammate as its one open entry.
 async function restingParent($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
   await start($, clock)
