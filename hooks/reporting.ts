@@ -1009,7 +1009,10 @@ async function writeLink($: EngineInterface): Promise<void> {
   const workText = JSON.stringify(work)
   const setsText = JSON.stringify(sets)
   const cursorText = cursor === undefined ? undefined : JSON.stringify(cursor)
-  if (workText === savedModel && setsText === savedSets && cursorText === savedCursorText) return
+  const workChanged = workText !== savedModel
+  const setsChanged = setsText !== savedSets
+  const cursorChanged = cursor !== undefined && cursorText !== savedCursorText
+  if (!workChanged && !setsChanged && !cursorChanged) return
   // The host keeps its state per session, and a clear or a resume moves it with no start, so a pump can run for a
   // record that the host or the module has left. Its values then stay out of the state of the session the host is in,
   // where they would replace that session's own. The one read serves each write and runs inside their limit.
@@ -1020,17 +1023,17 @@ async function writeLink($: EngineInterface): Promise<void> {
     return true
   }
   const writes: Promise<void>[] = []
-  if (workText !== savedModel) {
+  if (workChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(MODEL_REF, work)), () => {
       savedModel = workText
     }))
   }
-  if (setsText !== savedSets) {
+  if (setsChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(FACTS_REF, sets)), () => {
       savedSets = setsText
     }))
   }
-  if (cursor !== undefined && cursorText !== savedCursorText) {
+  if (cursorChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(CURSOR_REF, cursor)), () => {
       savedCursorText = cursorText
     }))

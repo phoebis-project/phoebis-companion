@@ -11,13 +11,15 @@ export type Bind = { class: string; cause: string | null; block_type: string | n
 
 /** The members of a read with a pin that the line and the dialog show. */
 export type SessionFacts = {
-  pin: { state: string; account: string; funding: string; tier: string; placed_at: string | null;
-    slow_down: { factor: number } | null; hold: { until: string } | null; agents: number; agents_elsewhere: number }
+  pin: { account: string; funding: string; tier: string; slow_down: { factor: number } | null;
+    hold: { until: string } | null; agents: number; agents_elsewhere: number } &
+    ({ state: 'lapsed'; placed_at: null } | { state: 'live'; placed_at: string })
   cache: { cold_at: string; next_probe_at: string | null; last_probe_at: string | null;
     final_probe_at: string | null; stop: { reason: string; limit_seconds: number | null; break_even: boolean } | null }
   runway: { session_minutes: number | null; cut_by_bind: boolean;
-    own: { minutes: number | null; window: string | null; utilization: number | null; ceiling: number | null;
-      reset_at: string | null } | null
+    own: ({ minutes: number | null; reset_at: string | null } &
+      ({ window: null; utilization: null; ceiling: null } | { window: string; utilization: number; ceiling: number }))
+      | null
     best_move_minutes: number | null; moves: { account: string; minutes: number | null }[] }
   bind: Bind | null
   last_request: { cache_read_share: number } | null
@@ -25,7 +27,7 @@ export type SessionFacts = {
 
 /** The members of the session route's body that the mod reads. Each member of the facts is null without a pin. */
 export type SessionRead = { now: string; action_sequence: number; actions: Action[] } &
-  { [Member in keyof SessionFacts]: SessionFacts[Member] | null }
+  (SessionFacts | { [Member in keyof SessionFacts]: null })
 
 /** Why the companion's last report or read failed: no answer, or an answer that refused it. */
 export type Mark = 'refused' | 'silent'
@@ -117,10 +119,9 @@ export function readOf(text: string): SessionRead | undefined {
 
 /** The facts of a read, or undefined for a read without a pin. */
 export function factsOf(read: SessionRead): SessionFacts | undefined {
+  if (read.pin === null) return undefined
   const { pin, cache, runway, bind, last_request } = read
-  if (pin === null) return undefined
-  // The route answers a cache and a runway with each pin.
-  return { pin, cache: cache as SessionFacts['cache'], runway: runway as SessionFacts['runway'], bind, last_request }
+  return { pin, cache, runway, bind, last_request }
 }
 
 /** A length of time in its two largest units, rounded to the minute. */
@@ -145,6 +146,10 @@ export function clockTime(at: number, now: number): string {
   return `${twoDigits(local.getMonth() + 1)}-${twoDigits(local.getDate())} ${time}`
 }
 
+function timeOf(at: string, now: number): string {
+  return clockTime(Date.parse(at), now)
+}
+
 function words(word: string): string {
   return word.replaceAll('_', ' ')
 }
@@ -153,9 +158,8 @@ function windowName(id: string): string {
   return WINDOWS[id] ?? `${words(id)} window`
 }
 
-function runway(minutes: number | null): string {
-  if (minutes === null) return 'unbounded'
-  return minutes === 0 ? 'none' : span(minutes * MINUTE_MS)
+function stopWord(reason: string, breakEven: boolean): string {
+  return breakEven ? 'break-even' : (STOPS[reason] ?? words(reason))
 }
 
 function wait(ms: number): string {
@@ -182,10 +186,10 @@ function bound(action: Action): string {
   const cause = CAUSES[action.cause as string] ?? `the conversation holds a result of the server tool ${blockType}`
   const own = action.own_minutes as number | null
   const best = action.best_move_minutes as number | null
-  const line = `the session is bound to its account: ${cause}. Its runway is now ${runway(own)}`
+  const line = `the session is bound to its account: ${cause}. Its runway is now ${countdown(own, 0)}`
   if (own === null) return line
   if (best === null) return `${line}, and the unbounded runway that a move gives no longer counts`
-  return best > own ? `${line}, and the ${runway(best)} that a move gives no longer count` : line
+  return best > own ? `${line}, and the ${countdown(best, 0)} that a move gives no longer count` : line
 }
 
 function accountFull(action: Action, now: number): string {
@@ -194,7 +198,7 @@ function accountFull(action: Action, now: number): string {
   const line = action.state === 'spent'
     ? `the bound account spent its ${window}`
     : `the bound account reached the pool's ceiling on the ${window}`
-  return resetAt === null ? line : `${line}, reset at ${clockTime(Date.parse(resetAt), now)}`
+  return resetAt === null ? line : `${line}, reset at ${timeOf(resetAt, now)}`
 }
 
 function holdReason(word: string, window: string): string {
@@ -206,8 +210,7 @@ function holdEnded(action: Action, now: number): string | undefined {
   const requests = action.requests as number
   if (requests === 0) return undefined
   const reason = holdReason(action.reason as string, windowName(action.window as string))
-  const period = `${reason}, ${clockTime(Date.parse(action.from as string), now)} to ` +
-    `${clockTime(Date.parse(action.to as string), now)}`
+  const period = `${reason}, ${timeOf(action.from as string, now)} to ${timeOf(action.to as string, now)}`
   const waited = wait(action.waited_ms as number)
   return requests === 1
     ? `the router held 1 request for ${waited} (${period})`
@@ -215,10 +218,9 @@ function holdEnded(action: Action, now: number): string | undefined {
 }
 
 function keepaliveStopped(action: Action, now: number): string {
-  const word = action.reason as string
-  const reason = action.break_even === true ? 'break-even' : (STOPS[word] ?? words(word))
-  return `the keepalive stopped at ${clockTime(Date.parse(action.at), now)} (${reason}). The cache goes cold at ` +
-    `${clockTime(Date.parse(action.cold_at as string), now)}, and the next turn after that writes the prefix again`
+  const reason = stopWord(action.reason as string, action.break_even === true)
+  return `the keepalive stopped at ${timeOf(action.at, now)} (${reason}). The cache goes cold at ` +
+    `${timeOf(action.cold_at as string, now)}, and the next turn after that writes the prefix again`
 }
 
 function pinMoved(action: Action): string {
@@ -271,9 +273,8 @@ function sessionRunway(runway: SessionFacts['runway'], elapsed: number): Pick<Ro
 }
 
 function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
-  const { value, color } = sessionRunway(runway, elapsed)
-  const chip: Chip = { key: 'runway', text: `runway ${value}`, sep: ' · ' }
-  return color === undefined ? chip : { ...chip, color }
+  const { value, ...paint } = sessionRunway(runway, elapsed)
+  return { key: 'runway', text: `runway ${value}`, sep: ' · ', ...paint }
 }
 
 /** The chips of the line. `at` is the route's instant of the read and `now` the corrected clock, both in ms. */
@@ -329,16 +330,14 @@ export function topicOf(title: string): Topic {
   return title === TITLES.runway ? 'runway' : 'all'
 }
 
-function percent(share: number | null): number {
-  // The route answers a share with each window that binds the pin.
-  return Math.round((share as number) * 100)
+function percent(share: number): number {
+  return Math.round(share * 100)
 }
 
 /** Each section of the dialog with its rows. `now` is the corrected clock. */
 function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Section[] {
   const { pin, cache, runway, bind, last_request: last } = view.facts
   const elapsed = now - view.at
-  const time = (at: string): string => clockTime(Date.parse(at), now)
   const hold = bind?.class === 'hold'
   const own = runway.own
   // An unbounded runway is the longest, and the sort reads two of them as equal.
@@ -370,7 +369,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
     },
   ]
   if (own !== null && own.window !== null && own.reset_at !== null) {
-    runwayRows.push({ label: 'window reset', value: time(own.reset_at) })
+    runwayRows.push({ label: 'window reset', value: timeOf(own.reset_at, now) })
   }
   const sections: Section[] = [{ id: 'runway', title: 'Runway', rows: runwayRows }]
   if (bind !== null) {
@@ -391,7 +390,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
           note: bind.cause === 'container' ? 'top level of the request' : `${blockType} in message ${bind.message_index}`,
         },
     ]
-    if (bind.since !== null) bindRows.push({ label: 'since', value: time(bind.since) })
+    if (bind.since !== null) bindRows.push({ label: 'since', value: timeOf(bind.since, now) })
     if (bind.request_id !== null) bindRows.push({ label: 'request', value: bind.request_id })
     if (bind.cause !== null) {
       bindRows.push({
@@ -405,7 +404,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
   }
   // The state decides by the corrected clock, as the cache chip does.
   const coldAt = Date.parse(cache.cold_at)
-  const coldTime = time(cache.cold_at)
+  const coldTime = timeOf(cache.cold_at, now)
   const probe = cache.final_probe_at ?? cache.last_probe_at
   const cacheRows: Row[] = [
     coldAt > now
@@ -416,11 +415,11 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
       : {
         label: 'next probe',
         value: `in ${span(Date.parse(cache.next_probe_at) - now)}`,
-        note: `at ${time(cache.next_probe_at)}`,
+        note: `at ${timeOf(cache.next_probe_at, now)}`,
       },
     probe === null
       ? { label: 'last probe', value: 'none' }
-      : { label: 'last probe', value: time(probe), note: Date.parse(probe) > now ? 'planned' : undefined },
+      : { label: 'last probe', value: timeOf(probe, now), note: Date.parse(probe) > now ? 'planned' : undefined },
   ]
   const stop = cache.stop
   if (stop !== null) {
@@ -429,15 +428,14 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
       : undefined
     cacheRows.push({
       label: cache.final_probe_at === null ? 'stopped at' : 'stops at',
-      value: stop.break_even ? 'break-even' : (STOPS[stop.reason] ?? words(stop.reason)),
+      value: stopWord(stop.reason, stop.break_even),
       note: stop.break_even ? 'a probe costs more than a cache write' : limit,
     })
   }
   sections.push({ id: 'cache', title: 'Cache', rows: cacheRows })
   const pinRows: Row[] = [
     { label: 'account', value: pin.account, note: `${pin.funding}, ${pin.tier}` },
-    // The route answers a placement with each live pin.
-    { label: 'placed', value: pin.state === 'lapsed' ? 'lapsed' : time(pin.placed_at as string) },
+    { label: 'placed', value: pin.state === 'lapsed' ? 'lapsed' : timeOf(pin.placed_at, now) },
     { label: 'slow-down', value: pin.slow_down === null ? 'none' : `factor ${pin.slow_down.factor}` },
     {
       label: 'agents',
@@ -448,7 +446,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
   if (last !== null) {
     pinRows.push({
       label: 'last request',
-      value: `${Math.round(last.cache_read_share * 100)} %`,
+      value: `${percent(last.cache_read_share)} %`,
       note: 'of the prompt read from the cache',
     })
   }

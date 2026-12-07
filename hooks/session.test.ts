@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { fakeRouter } from './testing'
+import { fakeRouter, SAMPLE_SESSION } from './testing'
 import type { FakeOptions, FakeRouter, Reply } from './testing'
 
 const ROUTER_URL = 'http://127.0.0.1:1'
@@ -12,8 +12,9 @@ const BOTH_OFF = { options: { management_url: ROUTER_URL, session_events: false,
 const KEY = 'k-test'
 const T0 = 1_790_000_000_000
 const SESSION_PATH = '/v0/companion/session'
-// The mod reads whether the route answered a pin, and no member of it.
-const PIN = { state: 'live', agent: 'main' }
+// The route answers a cache and a runway with each pin. The mod reads whether it answered a pin, and no member of the
+// three.
+const PINNED = { pin: SAMPLE_SESSION.pin, cache: SAMPLE_SESSION.cache, runway: SAMPLE_SESSION.runway }
 const BIND_ENDED = { seq: 8, at: '2026-11-30T14:06:00Z', kind: 'bind_ended', class: 'hold', cause: 'container' }
 const BIND_ENDED_LINE = { text: 'the bind ended: the last request carries no container', to: 'transcript' }
 // Behind the cursor 7: two actions that take a line, a kind that the mod does not know and one that the line shows.
@@ -223,7 +224,7 @@ test('while the main agent is busy, the first heartbeat 60 seconds after the las
   async ($, on) => {
     const { clock, router } = host(on)
     router.setActionSequence(7)
-    router.setSession({ pin: PIN })
+    router.setSession(PINNED)
     // The prompt leaves the main agent busy, and the lease of 90 seconds puts the heartbeats 25 seconds apart.
     await start($, clock)
     await prompt($, clock)
@@ -248,7 +249,7 @@ test('a session whose turns start with no prompt reads at the busy pace once its
   async ($, on) => {
     const { clock, router } = host(on)
     router.setActionSequence(7)
-    router.setSession({ pin: PIN })
+    router.setSession(PINNED)
     // A turn that a cron fire or a notification starts sends no prompt report, so the session leaves its wait for a
     // first prompt at the end of such a turn alone.
     await start($, clock)
@@ -277,12 +278,12 @@ test('while the main agent rests, the first heartbeat 10 minutes after the last 
 test('a turn\'s end acknowledged while a read is out starts one more read behind it', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   router.setActionSequence(7)
-  router.setSession({ pin: PIN })
+  router.setSession(PINNED)
   await start($, clock)
   await prompt($, clock)
   let land = (): void => undefined
   router.answerSession(() => new Promise<Reply>((resolve) => {
-    land = () => resolve({ status: 200, body: { protocol: 1, action_sequence: 7, actions: [], pin: PIN } })
+    land = () => resolve({ status: 200, body: { protocol: 1, action_sequence: 7, actions: [], ...PINNED } })
   }))
   await clock.advance(75_000)
   expect(afters(router)).toHaveLength(2)
@@ -298,7 +299,7 @@ test('a read without a pin is read again at the first busy heartbeat', CONFIGURE
   router.setActionSequence(7)
   await start($, clock)
   await prompt($, clock)
-  router.setSession({ pin: PIN })
+  router.setSession(PINNED)
   await clock.advance(25_000)
   expect(afters(router)).toHaveLength(2)
   await clock.advance(25_000)

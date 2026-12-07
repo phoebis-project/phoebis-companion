@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { answerWithin, bearer, errorText, noAnswerWithin, parsed, redactSecrets, say } from './settings'
+import { answerWithin, bearer, errorText, noAnswerWithin, notPermitted, parsed, redactSecrets, say } from './settings'
 import type { Settings } from './settings'
 
 // The start check and the allowance tool: one GET of the allowance route at session start settles whether a router
@@ -114,7 +114,7 @@ function outcomeOf(fetched: Fetched, body: string | undefined): StartOutcome {
   if (body !== undefined) return 'register'
   if ('failure' in fetched) return 'unreachable'
   if (fetched.status === 401) return 'refused'
-  if (fetched.status === 403 && parsed(fetched.text).code === 'companion_not_permitted') return 'not_permitted'
+  if (notPermitted(fetched)) return 'not_permitted'
   return 'unreachable'
 }
 

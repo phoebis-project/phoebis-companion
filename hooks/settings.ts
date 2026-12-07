@@ -154,6 +154,11 @@ export function parsed(text: string): Record<string, unknown> {
   }
 }
 
+/** True for the router's refusal of the key for a companion route that the key may not read. */
+export function notPermitted(answer: { status: number; text: string }): boolean {
+  return answer.status === 403 && parsed(answer.text).code === 'companion_not_permitted'
+}
+
 // The loader refuses a `$` member read as a value, so no presence is tested: a client that lacks the member throws at
 // the call, as one that rejects it does, and both answer no value.
 export async function guarded<T>(call: () => Promise<T>): Promise<T | undefined> {

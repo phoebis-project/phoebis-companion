@@ -2,7 +2,7 @@ import type { EngineInterface, Timer } from 'claude-code'
 import type { SavedCursor } from '../types'
 import { actionLine, factsOf, readOf } from './session-rules'
 import type { Mark, SessionFacts } from './session-rules'
-import { answerWithin, bearer, parsed, say } from './settings'
+import { answerWithin, bearer, notPermitted, say } from './settings'
 import type { Settings } from './settings'
 
 // The read of the session route and the view of the session line: the session it follows, the cursor and what the last
@@ -11,8 +11,8 @@ import type { Settings } from './settings'
 // each state call has one owner.
 
 const SESSION_PATH = '/v0/companion/session'
-// The wait of the allowance route's GET: a router that accepts the connection and never answers would otherwise keep
-// the read out for good, and the session would read no more.
+// The bound of a read: a router that accepts the connection and never answers would otherwise keep the read out for
+// good, and the session would read no more.
 const WAIT_MS = 3_000
 // The pace of a heartbeat's read, which keeps the route at about one read a minute in a turn and six an hour at rest.
 const BUSY_READ_MS = 60_000
@@ -278,7 +278,7 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     if (behind === undefined) return
     const [here, landed] = behind
     if (following !== own || here !== own.sessionId) return
-    if (response.status === 403 && parsed(response.text).code === 'companion_not_permitted') {
+    if (notPermitted(response)) {
       // Each further read would write one more refused request into the router's log.
       own.withheld = true
       changed($)
@@ -294,12 +294,12 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     }
     own.readSequence = body.action_sequence
     own.readAt = landed
-    own.pinned = typeof body.pin === 'object' && body.pin !== null
     // A clock time takes its day from the route's `now`, so each view of one read names the same day.
     const now = Date.parse(body.now)
     // The line counts on the route's clock, so a client clock that is off moves no span.
     const facts = factsOf(body)
     own.kept = facts === undefined ? undefined : { facts, at: now, offset: now - landed }
+    own.pinned = facts !== undefined
     own.readMark = undefined
     changed($)
     // The route answers the actions oldest first.
