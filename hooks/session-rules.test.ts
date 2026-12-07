@@ -12,7 +12,7 @@ function iso(month: number, day: number, hour: number, minute: number): string {
   return new Date(local(month, day, hour, minute)).toISOString()
 }
 
-// The route's `now` of each read below.
+// The route's `now` of the reads below, where a case names no instant of its own.
 const NOW = local(11, 30, 14, 7)
 
 function action(kind: string, members: Record<string, unknown>): Action {
