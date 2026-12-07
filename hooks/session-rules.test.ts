@@ -1,17 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import {
-  actionLine,
-  cellsOf,
-  chipsOf,
-  clockTime,
-  factsOf,
-  fit,
-  paneLines,
-  readOf,
-  sectionsOf,
-  span,
-} from './session-rules'
-import type { Action, Chip, Row, Section, SessionFacts, SessionRead, Topic } from './session-rules'
+import { actionLine, cellsOf, chipsOf, clockTime, factsOf, fit, paneLines, readOf, span } from './session-rules'
+import type { Action, Chip, Row, SessionFacts, SessionRead, Topic } from './session-rules'
 import { BOUND_SESSION, LAPSED_SESSION, SAMPLE_SESSION } from './testing'
 
 // A clock time reads local time, so each instant is built from local parts of a day in November or December 2026.
@@ -205,14 +194,12 @@ test('a narrow band loses the hold, the slow-down, the companion mark and then t
   expect(keys(fit(chips, 10))).toEqual(['cache', 'runway', '+3'])
 })
 
-// The dialog of a read at `now`, which counts no time down.
-function sectionsFrom(body: object, now = READ): Section[] {
-  return sectionsOf({ facts: factsFrom(body), at: now }, now)
-}
-
-// Each label stands in one section of the dialog alone.
+// The topic `all` holds each section, and each label stands in one section alone. The read is at `now`, so no time
+// counts down.
 function rowOf(body: object, label: string, now = READ): Row | undefined {
-  return sectionsFrom(body, now).flatMap((section) => section.rows).find((row) => row.label === label)
+  return paneLines({ facts: factsFrom(body), at: now }, 'all', now)
+    .flatMap((line) => (line.kind === 'row' ? [line.row] : []))
+    .find((row) => row.label === label)
 }
 
 function titles(body: object, topic: Topic): string[] {
@@ -256,9 +243,13 @@ test('a window whose reset the router does not know shows no row for it', () => 
 
 test('a bind that the router stored without a cause shows no row that it cannot fill', () => {
   const bind = { class: 'hold', cause: null, block_type: null, message_index: null, since: null, request_id: null }
-  expect(sectionsFrom({ ...BOUND_SESSION, bind }).find((section) => section.id === 'bind')?.rows).toEqual([
-    { label: 'class', value: 'hold', note: 'the pin stays on its account' },
-    { label: 'cause', value: 'unknown', note: 'stored before the router kept causes' },
+  const lines = paneLines({ facts: factsFrom({ ...BOUND_SESSION, bind }), at: READ }, 'runway', READ)
+  expect(lines.slice(lines.findIndex((line) => line.kind === 'title' && line.text === 'Bind'))).toEqual([
+    { kind: 'title', text: 'Bind' },
+    { kind: 'row', row: { label: 'class', value: 'hold', note: 'the pin stays on its account' } },
+    { kind: 'row', row: { label: 'cause', value: 'unknown', note: 'stored before the router kept causes' } },
+    { kind: 'blank' },
+    { kind: 'button' },
   ])
 })
 

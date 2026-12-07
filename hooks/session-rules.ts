@@ -44,7 +44,7 @@ export type Topic = 'all' | 'cache' | 'runway'
 
 export type Row = { label: string; value: string; note?: string; color?: 'error' | 'success' | 'warning' }
 
-export type Section = { id: 'bind' | 'cache' | 'pin' | 'runway'; title: string; rows: Row[] }
+type Section = { id: 'bind' | 'cache' | 'pin' | 'runway'; title: string; rows: Row[] }
 
 /** One line of the dialog's body. */
 export type PaneLine =
@@ -335,7 +335,7 @@ function percent(share: number | null): number {
 }
 
 /** Each section of the dialog with its rows. `now` is the corrected clock. */
-export function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Section[] {
+function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Section[] {
   const { pin, cache, runway, bind, last_request: last } = view.facts
   const elapsed = now - view.at
   const time = (at: string): string => clockTime(Date.parse(at), now)
