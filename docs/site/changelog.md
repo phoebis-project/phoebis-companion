@@ -22,6 +22,9 @@ release's tag holds it, since the tag stays published.
   reported as parked, where it was reported as released.
 - A background command that a subagent or a teammate starts while the reports are off no longer parks the main agent
   once they are on again.
+- The allowance tool's answer holds a `bind` on each pin where the router answers one, and the tool's description says
+  what a bind means for a plan: a pin under a bind of the class `hold` stays on its account, and a move of a pin under a
+  bind of the class `release` costs the conversation its web search or advisor results.
 
 ## 0.1.1
 

@@ -38,13 +38,20 @@ const DESCRIPTION = [
   'at or above it, and null means unbounded.',
   'Each pin of this session: `agent` (main, a subagent id or a teammate\'s address), `model`, `account` (a ' +
   'pseudonym), `placed_at`, `last_used_at`, `warm` and `warm_until` for its cache entry, `runway_minutes` on the ' +
-  'window that binds it (`binding_window`) and `slow_down`. `binding_window` and `runway_minutes` read null where no ' +
-  'window binds the pin.',
+  'window that binds it (`binding_window`), `slow_down` and `bind`. `binding_window` and `runway_minutes` read null ' +
+  'where no window binds the pin. `bind` is null where the pin can move to another account. Else it names the ' +
+  '`class` (hold or release) and the `cause`, which is what started the bind (container, file, tool_result or ' +
+  'web_search, with the block\'s `block_type`). A `cause` of null says that the router stored the bind before it ' +
+  'kept causes. A pin with no `bind` member comes from a router that answers none, and the absence says nothing.',
   'Read it for pace alone. A window whose fit is fits and whose runway is long or null has room for a long run or a ' +
   'fan-out. A short runway on the account a pin names means the pool is close to its ceiling on that window at the ' +
   'current burn: finish the work before then, wait for the reset horizon_at names, or spread the work out. The ' +
   'accounts are pseudonymous, and the router keeps the final say on placement: this tool steers no placement, no ' +
   'pin and no shedding round.',
+  'A pin under a bind of the class hold stays on its account: the room of the other accounts does not count for ' +
+  'that agent, so its `runway_minutes` is all it has until the bind ends. A bind of the class release lets the pin ' +
+  'move, and a move costs the conversation its web search or advisor results. A bind ends with the first request ' +
+  'of the conversation that holds nothing of its class, and a compaction can bring that request.',
   'A call pays before a long autonomous run, before a fan-out of subagents, and after a turn that felt slow. Calls ' +
   'inside ten seconds read one cached answer. While the router cannot be reached, the answer is an error text ' +
   'naming the failure.',

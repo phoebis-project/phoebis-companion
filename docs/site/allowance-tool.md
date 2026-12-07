@@ -42,15 +42,38 @@ first.
 `pins` holds one entry per pin of this session under the key: the `agent` (`main`, a subagent's id or a teammate's
 address), the `model`, the `account` by its pseudonym, when the pin was placed and last used, `warm` and `warm_until`
 for its cache entry, its `runway_minutes` on the window that binds it (`binding_window`), read by the same rule as a
-window's with the account's subscription end counted only while it lies ahead, and its `slow_down` figures.
+window's with the account's subscription end counted only while it lies ahead, its `slow_down` figures and its `bind`.
 `binding_window` and `runway_minutes` read `null` where no window binds the pin.
+
+A pin's `bind` says whether the pin can move to another account. The router binds a pin to its account while the
+requests of the pin's conversation reference state that the one account holds
+([Selection](../router/routing.md#selection)). `bind` is `null` where the pin can move, and else it holds the class of
+the bind and what started it:
+
+| Member | What it holds |
+| --- | --- |
+| `class` | `hold` for a pin that stays on its account, `release` for a pin that leaves its account where the account cannot serve it |
+| `cause` | What decided the class at the request that started the bind: `container` for the request's top-level `container`, `file` for a block that names a `file_id`, `tool_result` for a server tool's result block, `web_search` for a web search result block. `null` for a bind that the router stored before it kept causes |
+| `block_type` | The `type` of the block that started the bind. `null` for the cause `container` and with a `null` cause |
+| `message_index` | The index in `messages` of the message that holds that block. `null` for the cause `container` and with a `null` cause |
+| `since` | The instant of the request that started the bind. `null` with a `null` cause |
+| `request_id` | The router's id of that request, as the console's request drawer shows it. `null` with a `null` cause |
+
+The router gives a web search result and an advisor result the class `release`. A bind that an advisor result started
+answers the cause `tool_result` with the `block_type` `advisor_tool_result`. The members name what started the bind and
+stay while another member or block of the same class keeps it. A bind ends with the first request of the conversation
+that holds nothing of its class, and a compaction can bring that request. A router that does not answer the member
+leaves `bind` out of each pin, and its absence says nothing about a bind.
 
 A model reads the answer for pace alone. A window's `fit` says whether new work has room on it, and `fits` leaves room
 for a long run or a fan-out. A `null` runway means that nothing burns, that the window resets or the account's
 subscription ends before the share reaches the ceiling, or, for a pin, that no window binds it. A short runway on the
 account a pin names means the pool is close to its ceiling on that window at the current burn, and the model can finish
 its work before then, wait for the reset where `horizon_at` names one, or spread its work out. Where `horizon_at` names
-the account's subscription end, the quota left on the window is lost there. The router keeps the final say on placement:
+the account's subscription end, the quota left on the window is lost there. A pin under a bind of the class `hold` stays
+on its account: the room of the other accounts does not count for that agent, so its `runway_minutes` is all it has
+until the bind ends. A pin under a bind of the class `release` can move, and a move costs the conversation its web
+search results or its advisor results, whichever the `block_type` names. The router keeps the final say on placement:
 the tool steers no placement, no pin and no shedding round.
 
 The accounts are pseudonymous. An account's `id` is eight lowercase hexadecimal characters, a keyed digest of the
