@@ -139,11 +139,14 @@ test('a refusal that lands while another read falls due starts no read behind it
 
 test('a 200 that is no session body counts as no read', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
-  // Something in front of the router answers its own page.
-  router.answerSession(() => ({ status: 200, body: '<!doctype html><title>Sign in</title>' }))
   router.setActionSequence(7)
   await start($, clock)
   await prompt($, clock)
+  // Something in front of the router answers its own page to the read at the turn's end.
+  router.answerSession(() => ({ status: 200, body: '<!doctype html><title>Sign in</title>' }))
+  await complete($, clock)
+  // The registration's read still stands, so the presence's acknowledgment finds no moved sequence.
+  await edit($, clock)
   expect(afters(router)).toEqual(['7', '7'])
 })
 
