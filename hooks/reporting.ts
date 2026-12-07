@@ -1894,9 +1894,11 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // A /clear starts the next conversation with no start, so the ended one's line would stand above its prompt.
     leaveSession($)
     const held = reporting()
+    // The record stops also where no settings stand, as behind a refused report, so a start under the same id revives
+    // it and follows the session again.
+    if (session !== undefined) session.stopped = true
     if (held !== undefined) {
       const { config, record } = held
-      record.stopped = true
       queue.reports = []
       const body = buildBody(record, { event: 'session_end' }, await $.clock.now())
       void post($, config, body).catch(() => undefined)

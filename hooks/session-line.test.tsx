@@ -249,6 +249,19 @@ test('a start behind a refused report reads the session again', CONFIGURED, asyn
   expect(bearers(router)).toEqual(['Bearer k-a', 'Bearer k-b'])
 })
 
+test('a start under the id of a session that ended behind a refused report reads the session again', CONFIGURED,
+  async ($, on) => {
+    const { clock, router, variables } = host(on)
+    await start($, clock)
+    router.answer(() => ({ status: 401 }))
+    await prompt($, clock)
+    await $.session.end({ reason: 'other', sessionId: 'session-a', resume: { id: 'session-a' } })
+    await clock.settle()
+    variables.set('ANTHROPIC_AUTH_TOKEN', 'k-b')
+    await start($, clock)
+    expect(bearers(router)).toEqual(['Bearer k-a', 'Bearer k-b'])
+  })
+
 test('an acknowledgment without the action sequence takes the row away', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   await start($, clock)
