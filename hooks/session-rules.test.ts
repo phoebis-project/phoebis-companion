@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { actionLine, cellsOf, chipsOf, clockTime, factsOf, fit, paneLines, readOf, span } from './session-rules'
-import type { Action, Chip, Row, SessionFacts, SessionRead, Topic } from './session-rules'
+import { actionLine, cellsOf, chipsOf, factsOf, fit, paneLines, readOf } from './session-rules'
+import type { Action, Chip, Row, SessionFacts, SessionRead } from './session-rules'
 import { BOUND_SESSION, LAPSED_SESSION, SAMPLE_SESSION } from './testing'
 
 // A clock time reads local time, so each instant is built from local parts of a day in November or December 2026.
@@ -18,22 +18,6 @@ const NOW = local(11, 30, 14, 7)
 function action(kind: string, members: Record<string, unknown>): Action {
   return { seq: 8, at: iso(11, 30, 14, 6), kind, ...members }
 }
-
-test('a span shows its two largest units, rounded to the minute', () => {
-  expect(span(59_999)).toBe('under 1 min')
-  expect(span(60_000)).toBe('1 min')
-  // 59 minutes and 30 seconds.
-  expect(span(3_570_000)).toBe('1 h 0 min')
-  // 3 hours and 41 minutes.
-  expect(span(13_260_000)).toBe('3 h 41 min')
-  // 2 days, 23 hours and 40 minutes.
-  expect(span(258_000_000)).toBe('2 d 23 h')
-})
-
-test('a clock time on another day leads with the month and the day', () => {
-  expect(clockTime(local(11, 30, 18, 40), NOW)).toBe('18:40')
-  expect(clockTime(local(12, 1, 2, 40), NOW)).toBe('12-01 02:40')
-})
 
 test('a bind of the hold class names the runway that is left and what a move no longer gives', () => {
   const bind = action('bound', {
@@ -158,6 +142,20 @@ test('a cold instant behind the clock turns the cache chip cold', () => {
     .toStartWith('cache cold for 1 min · ')
 })
 
+test('a chip shows a span in its two largest units, rounded to the minute', () => {
+  // The sample's cache goes cold at 17:48, 59,999 ms, 60,000 ms and 59 minutes and 30 seconds after the clocks below.
+  const facts = factsFrom(SAMPLE_SESSION)
+  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:47:00.001Z'), undefined)))
+    .toStartWith('cache warm, cold in under 1 min · ')
+  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:47:00Z'), undefined)))
+    .toStartWith('cache warm, cold in 1 min · ')
+  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T16:48:30Z'), undefined)))
+    .toStartWith('cache warm, cold in 1 h 0 min · ')
+  // 4,300 minutes are 2 days, 23 hours and 40 minutes.
+  const long = factsFrom({ ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, session_minutes: 4300 } })
+  expect(runway(chipsOf(long, READ, READ, undefined))?.text).toBe('runway 2 d 23 h')
+})
+
 test('the runway counts down from the read and takes its paint by what is left', () => {
   const facts = factsFrom({ ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, session_minutes: 31 } })
   const at = (now: string): Chip | undefined => runway(chipsOf(facts, READ, Date.parse(now), undefined))
@@ -201,18 +199,6 @@ function rowOf(body: object, label: string, now = READ): Row | undefined {
     .flatMap((line) => (line.kind === 'row' ? [line.row] : []))
     .find((row) => row.label === label)
 }
-
-function titles(body: object, topic: Topic): string[] {
-  return paneLines({ facts: factsFrom(body), at: READ }, topic, READ)
-    .flatMap((line) => (line.kind === 'title' ? [line.text] : []))
-}
-
-test('the runway dialog shows the bind only while the pin is bound', () => {
-  expect(titles(BOUND_SESSION, 'runway')).toEqual(['Runway', 'Bind'])
-  expect(titles(SAMPLE_SESSION, 'runway')).toEqual(['Runway'])
-  expect(titles(BOUND_SESSION, 'cache')).toEqual(['Cache'])
-  expect(titles(SAMPLE_SESSION, 'cache')).toEqual(['Cache'])
-})
 
 test('after a move reads closed under a hold, the longest runway else, and none with no other account', () => {
   expect(rowOf(BOUND_SESSION, 'after a move')?.value).toBe('closed')

@@ -125,7 +125,7 @@ export function factsOf(read: SessionRead): SessionFacts | undefined {
 }
 
 /** A length of time in its two largest units, rounded to the minute. */
-export function span(ms: number): string {
+function span(ms: number): string {
   if (ms < MINUTE_MS) return 'under 1 min'
   const minutes = Math.round(ms / MINUTE_MS)
   const hours = Math.floor(minutes / 60)
@@ -139,7 +139,7 @@ function twoDigits(value: number): string {
 }
 
 /** The local hours and minutes of `at`, led by the month and the day where `at` is on another day than `now`. */
-export function clockTime(at: number, now: number): string {
+function clockTime(at: number, now: number): string {
   const local = new Date(at)
   const time = `${twoDigits(local.getHours())}:${twoDigits(local.getMinutes())}`
   if (local.toDateString() === new Date(now).toDateString()) return time

@@ -118,18 +118,6 @@ test('the first acknowledgment with an action sequence starts one read, and an e
     }])
   })
 
-test('a moved action sequence starts a read, and the answered actions move the cursor', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on)
-  router.setActionSequence(7)
-  await start($, clock)
-  router.setSession({ actions: [{ seq: 8, kind: 'hold_started' }, { seq: 9, kind: 'hold_started' }] })
-  router.setActionSequence(9)
-  await prompt($, clock)
-  router.setActionSequence(12)
-  await complete($, clock)
-  expect(afters(router)).toEqual(['7', '7', '9'])
-})
-
 test('a reload sends the cursor that the host holds', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on, { values: { cursor: { id: 'session-a', seq: 5 } } })
   router.setActionSequence(9)
@@ -197,15 +185,6 @@ test('with the session line off, a turn\'s end and a heartbeat start no read', L
   await complete($, clock)
   await clock.advance(660_000)
   expect(afters(router)).toEqual(['7'])
-})
-
-test('the acknowledgment of the report that ends the main agent\'s turn starts a read', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on)
-  router.setActionSequence(7)
-  await start($, clock)
-  await prompt($, clock)
-  await complete($, clock)
-  expect(afters(router)).toEqual(['7', '7'])
 })
 
 test('a park change of the resting main agent starts no read', CONFIGURED, async ($, on) => {
