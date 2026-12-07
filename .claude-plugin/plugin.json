@@ -21,6 +21,10 @@
     "report_project": { "type": "boolean", "title": "Project reports", "default": false,
       "description": "Report the project directory, the repository without credentials and the branch." },
     "report_title": { "type": "boolean", "title": "Session title reports", "default": false,
-      "description": "Report this session's custom title to the router's Sessions view." }
+      "description": "Report this session's custom title to the router's Sessions view." },
+    "session_events": { "type": "boolean", "title": "Session event lines", "default": true,
+      "description": "Write a transcript line for each action of the router on this session. Needs Session reports on." },
+    "session_line": { "type": "boolean", "title": "Session line", "default": true,
+      "description": "Show this session's cache and runway above the prompt, with a dialog. Needs Session reports on." }
   }
 }

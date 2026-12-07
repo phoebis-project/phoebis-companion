@@ -10,6 +10,7 @@ import type {
 import type {
   Identity,
   SavedAgent,
+  SavedCursor,
   SavedFacts,
   SavedModel,
   SavedTask,
@@ -54,6 +55,8 @@ import {
   samePark,
 } from './rules'
 import type { AgentRecord, Body, Cron, Park, Report } from './rules'
+import { followSession, mainTurnEnded, savedCursor, sessionAcknowledged } from './session'
+import type { Acknowledged } from './session'
 import {
   answerWithin,
   bearer,
@@ -75,6 +78,7 @@ const EVENTS_PATH = '/v0/companion/events'
 const IDENTITY_REF = { plugin: 'phoebis-companion', key: 'identity' } as const
 const MODEL_REF = { plugin: 'phoebis-companion', key: 'model' } as const
 const FACTS_REF = { plugin: 'phoebis-companion', key: 'facts' } as const
+const CURSOR_REF = { plugin: 'phoebis-companion', key: 'cursor' } as const
 // The plugin's store outlives the session the host's state belongs to, so it keeps each client process's instance for
 // a reload under a later session id of that process. An ended process's entry is never read again, so the store keeps
 // the newest alone.
@@ -85,7 +89,7 @@ const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 30000]
 // lease of 90 seconds, four behind a tick whose two reads take their five seconds each, and a shorter limit would send
 // a report twice that was only slow.
 const REQUEST_LIMIT_MS = 10000
-// A write of a saved value that has not landed by then is abandoned. A link starts its writes together, two at most,
+// A write of a saved value that has not landed by then is abandoned. A link starts its writes together, three at most,
 // and a pump waits for the link that runs and for the one behind it, so a hung state call holds the pump ten seconds at
 // most and, with the tick's two reads ahead of it and a hung request behind it, a due heartbeat thirty.
 const WRITE_LIMIT_MS = 5000
@@ -200,9 +204,10 @@ let onRefused: RefusalHandler = () => undefined
 let cacheWarming = true
 // The tracked work as the host last took it, so a pump writes it only when it changed.
 let savedModel: string | undefined
-// The saved sets as the host last took them. A text of its own, so a write of one value that fails or is abandoned
-// leaves the other value's text as it is.
+// The saved sets and the saved cursor as the host last took them. Each value has a text of its own, so a write of one
+// value that fails or is abandoned leaves the other values' texts as they are.
 let savedSets: string | undefined
+let savedCursorText: string | undefined
 let modelWrites: Promise<unknown> = Promise.resolve()
 // The link that waits to start. Each pump that asks meanwhile joins it.
 let nextWrite: Promise<void> | undefined
@@ -989,15 +994,17 @@ function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => 
 async function writeLink($: EngineInterface): Promise<void> {
   const record = session
   if (record === undefined) return
-  // Both snapshots are taken in one step, so the two values describe one moment.
+  // The three snapshots are taken in one step, so the values describe one moment.
   const work = snapshotModel(record)
   const sets = savedFacts(record.id)
+  const cursor = savedCursor(record.id)
   const workText = JSON.stringify(work)
   const setsText = JSON.stringify(sets)
-  if (workText === savedModel && setsText === savedSets) return
+  const cursorText = cursor === undefined ? undefined : JSON.stringify(cursor)
+  if (workText === savedModel && setsText === savedSets && cursorText === savedCursorText) return
   // The host keeps its state per session, and a clear or a resume moves it with no start, so a pump can run for a
   // record that the host or the module has left. Its values then stay out of the state of the session the host is in,
-  // where they would replace that session's own. The one read serves both writes and runs inside their limit.
+  // where they would replace that session's own. The one read serves each write and runs inside their limit.
   const here = guarded(() => $.session.id()).then((id) => id === record.id && session === record)
   const writeHere = async (write: () => Promise<unknown>): Promise<boolean> => {
     if (!await here) return false
@@ -1015,8 +1022,13 @@ async function writeLink($: EngineInterface): Promise<void> {
       savedSets = setsText
     }))
   }
-  // Both writes are out together, so the link ends within one write limit, and a refused write of one value
-  // leaves the other its time.
+  if (cursor !== undefined && cursorText !== savedCursorText) {
+    writes.push(followWrite($, writeHere(() => $.state.set(CURSOR_REF, cursor)), () => {
+      savedCursorText = cursorText
+    }))
+  }
+  // The writes are out together, so the link ends within one write limit, and a refused write of one value leaves
+  // the others their time.
   await Promise.all(writes)
 }
 
@@ -1065,9 +1077,14 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   // The same id in the same process is a reload of the module or a resume after its end, and the host still holds
   // its tracked work. A new id is a new conversation, so nothing the old one had open or scheduled carries over. Read
   // before the session moves, so a pump during the read never writes the old session's work under the new id.
-  const [work, sets] = await Promise.all([$.state.get(MODEL_REF), $.state.get(FACTS_REF)])
+  const [work, sets, cursor] = await Promise.all([
+    $.state.get(MODEL_REF),
+    $.state.get(FACTS_REF),
+    $.state.get(CURSOR_REF),
+  ])
   const held = heldFor<SavedModel>(work.value, id, ['agents', 'crons', 'released', 'routerReleased'])
   const heldFacts = heldFor<SavedFacts>(sets.value, id, ['agents'])
+  const heldCursor = heldFor<SavedCursor>(cursor.value, id, [])
   // The host can leave the session while the read above is out and begin no transition, since a clear or a resume
   // raises no start. The session this caller read is then one the host left, so it installs nothing.
   if (await $.session.id() !== id) return true
@@ -1089,7 +1106,9 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   queue.deferred = new Map()
   savedModel = undefined
   savedSets = undefined
+  savedCursorText = undefined
   resetFacts(id)
+  followSession(id, heldCursor?.seq)
   Object.assign(model, freshModel())
   if (held !== undefined) restoreModel(held, session)
   if (heldFacts !== undefined) restoreFacts(heldFacts)
@@ -1241,6 +1260,7 @@ type Answer = {
   session_id?: string
   sequence?: number
   agents?: AnsweredAgent[]
+  action_sequence?: number
 }
 
 function answeredPark(entry: unknown): Park | undefined {
@@ -1266,6 +1286,7 @@ function answerOf(text: string): Answer {
   if (typeof value.instance_id === 'string') answer.instance_id = value.instance_id
   if (typeof value.session_id === 'string') answer.session_id = value.session_id
   if (typeof value.sequence === 'number') answer.sequence = value.sequence
+  if (typeof value.action_sequence === 'number') answer.action_sequence = value.action_sequence
   if (Array.isArray(value.agents)) {
     answer.agents = []
     for (const entry of value.agents) {
@@ -1309,6 +1330,12 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   }
   if (answer !== undefined) {
     acknowledged($, record, report, answer, now, listed)
+    sessionAcknowledged($, config, {
+      actionSequence: answer.action_sequence,
+      busy: model.agents.get(MAIN)?.state === 'busy',
+      now,
+      report: acknowledgedKind(report),
+    }, () => void pump($))
     return
   }
   if (response.status === 401 || response.status === 403) {
@@ -1337,6 +1364,12 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   const named = code !== undefined && CODE.test(code) ? `with code ${code}` : 'with no code'
   say($, `the router answered status ${response.status} ${named} to the ${report.event} report, so the mod drops it`,
     { to: 'debug' })
+}
+
+// The kind of an acknowledged report that paces the reads of the session route.
+function acknowledgedKind(report: Report): Acknowledged['report'] {
+  if (report.event === 'heartbeat') return 'heartbeat'
+  return report.event === 'state' && report.agent_id === MAIN && report.state !== 'busy' ? 'rest' : 'other'
 }
 
 function delay($: EngineInterface, track: Backoff, now: number): void {
@@ -1806,6 +1839,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
         model.turning.delete(MAIN)
         model.current.clear()
         rest(mainAgent())
+        mainTurnEnded()
         void readSessionFacts($)
       } else {
         await turnEnded($, e.agentId)

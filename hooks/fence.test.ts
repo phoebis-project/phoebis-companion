@@ -159,7 +159,7 @@ test('a reload under a later session id of the same process reuses the instance 
     // A second start in the same load reads no process again.
     await start($, clock)
     expect(router.commands).toEqual([['sh', '-c', 'echo $PPID']])
-    expect(router.logs.map((line) => line.to)).toEqual(['debug'])
+    expect(router.logs.map((line) => line.to)).toEqual(['debug', 'debug'])
     keptInStore(router, PROCESS)
   })
 
@@ -296,7 +296,7 @@ test('a host that runs no command mints as a child process does and leaves the s
     const instance = minted(router)
     expect(instance).toMatch(V4)
     expect([...router.store]).toEqual([[PROCESS_KEY, HELD]])
-    expect(router.logs).toEqual([])
+    expect(router.logs.map((line) => line.to)).toEqual(['debug'])
   })
 
 test('the instance id reaches no log line and no header of the mod\'s own requests', CONFIGURED, async ($, on) => {
@@ -309,7 +309,7 @@ test('the instance id reaches no log line and no header of the mod\'s own reques
   router.answer(() => ({ status: 401 }))
   await prompt($, clock)
   const instance = minted(router)
-  expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'debug'])
+  expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'debug', 'debug', 'debug'])
   expect(JSON.stringify(router.logs)).not.toContain(instance)
   expect(JSON.stringify(router.headers)).not.toContain(instance)
   expect(JSON.stringify(router.targets)).not.toContain(instance)

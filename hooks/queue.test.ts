@@ -294,7 +294,7 @@ test('a fetch that throws writes one debug line naming the report and the error,
     await clock.advance(3001)
     expect(events(router)).toEqual(['session_start', 'session_start', 'session_start'])
     const debug = router.logs.filter((line) => line.to === 'debug')
-    expect(debug).toHaveLength(1)
+    expect(debug).toHaveLength(2)
     expect(debug[0]?.text).toContain('session_start')
     expect(debug[0]?.text).toContain('connection refused')
   })
@@ -308,7 +308,7 @@ test('a fetch that throws with the request in its message logs the line without 
     await clock.advance(1001)
     expect(events(router)).toEqual(['session_start', 'session_start'])
     const debug = router.logs.filter((line) => line.to === 'debug')
-    expect(debug).toHaveLength(1)
+    expect(debug).toHaveLength(2)
     expect(debug[0]?.text).toContain('http://<redacted>@127.0.0.1:1/v0/companion/events')
     expect(debug[0]?.text).toContain('bearer <key>')
     expect(debug[0]?.text).not.toContain(KEY)
@@ -459,7 +459,7 @@ test('instance_conflict with an instance id retries with previous_instance_id, a
     ['activity', 'session-b', undefined],
   ])
   // A takeover the router names at once is the mod's own business, so the person reads nothing of it.
-  expect(router.logs).toEqual([])
+  expect(router.logs.map((line) => line.to)).toEqual(['debug', 'debug'])
 })
 
 test('a bare instance_conflict keeps the session live and retries the start under the backoff, at its ceiling, ' +
@@ -481,7 +481,7 @@ test('a bare instance_conflict keeps the session live and retries the start unde
     // One, two, four, eight, sixteen and thirty seconds, then the ceiling again.
     expect(router.times.slice(0, 9)).toEqual([0, 1000, 3000, 7000, 15000, 31000, 61000, 91000, 91000]
       .map((at) => T0 + at))
-    expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'transcript'])
+    expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'transcript', 'debug'])
     await prompt($, clock)
     expect(events(router).slice(-1)).toEqual(['activity'])
   })
@@ -764,7 +764,7 @@ test('a token option with surrounding spaces reports under the trimmed key ahead
     const { clock, router } = host(on)
     await start($, clock)
     await prompt($, clock)
-    expect(router.logs).toEqual([])
+    expect(router.logs.map((line) => line.to)).toEqual(['debug'])
     expect(events(router)).toEqual(['session_start', 'activity'])
     expect(router.headers.map((headers) => headers.Authorization)).toEqual(['Bearer k-option', 'Bearer k-option'])
   })
@@ -779,8 +779,8 @@ test('a report the router refuses with a 400 or a 413 is dropped with one debug 
   await prompt($, clock)
   await clock.advance(5000)
   expect(events(router)).toEqual(['session_start', 'activity', 'activity'])
-  expect(router.logs.map((line) => line.to)).toEqual(['debug', 'debug'])
-  const [first, second] = router.logs.map((line) => line.text)
+  expect(router.logs.map((line) => line.to)).toEqual(['debug', 'debug', 'debug'])
+  const [, first, second] = router.logs.map((line) => line.text)
   expect(first).toContain('400')
   expect(first).toContain('invalid_event')
   expect(first).toContain('activity')
@@ -830,7 +830,7 @@ test('the key appears in the Authorization header and nowhere else', CONFIGURED,
   router.answer(() => ({ status: 401 }))
   await prompt($, clock)
   expect(router.requests.length).toBeGreaterThan(3)
-  expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'debug'])
+  expect(router.logs.map((line) => line.to)).toEqual(['transcript', 'debug', 'debug', 'debug'])
   for (const headers of router.headers) {
     expect(headers.Authorization).toBe(`Bearer ${KEY}`)
     const others = Object.entries(headers).filter(([name]) => name !== 'Authorization')

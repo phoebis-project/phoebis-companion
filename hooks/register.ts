@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { answerCall, errorAnswer, retireStarts, startCheck, TOOL_CALL } from './allowance'
 import { clearSettings, emptyQueue, installReporting, startReporting } from './reporting'
+import { installSession } from './session'
 import { errorText, optionsOf, redactSecrets, resolveSettings, say, urlProblem } from './settings'
 import type { Resolution, Settings } from './settings'
 
@@ -47,6 +48,8 @@ export const register: Register = (on, options) => {
     installReporting(on, (status, under) => {
       if (status === 401 && current === under) current = undefined
     }, config.facts, config.cacheWarming)
+    // The reads of the session route answer the reports' acknowledgments, so they run only beside the reports.
+    installSession({ events: config.sessionEvents, line: config.sessionLine })
   }
 
   on('tool.call', { tool: TOOL_CALL }, async ($) => {

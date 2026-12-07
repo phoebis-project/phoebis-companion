@@ -18,6 +18,8 @@ type Options = {
   cacheWarming: boolean
   notifications: boolean
   facts: FactOptions
+  sessionEvents: boolean
+  sessionLine: boolean
 }
 
 export type Settings = { url: string; key: string }
@@ -73,6 +75,8 @@ export function optionsOf(options: PluginOptions): Options {
       project: flag(options.report_project, false),
       title: flag(options.report_title, false),
     },
+    sessionEvents: flag(options.session_events, true),
+    sessionLine: flag(options.session_line, true),
   }
 }
 

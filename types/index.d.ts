@@ -35,6 +35,11 @@ export type SavedAgentFacts = { id: string } & SavedSlot<AgentFactSet>
 // The sets the mod last queued, under a state value of their own, so that a read behind a reload sends a change
 // alone and a clear the router has not confirmed goes out again. `factsOwed` stands for an empty set too.
 export type SavedFacts = { id: string; agents: SavedAgentFacts[] } & SavedSlot<SessionFactSet>
+// The `seq` of the newest action that the mod took from the session route, under the session id it belongs to, so a
+// reload asks the route for the later actions alone.
+export type SavedCursor = { id: string; seq: number }
 declare module 'claude-code' {
-  interface PluginState { 'phoebis-companion': { facts: SavedFacts; identity: Identity; model: SavedModel } }
+  interface PluginState {
+    'phoebis-companion': { cursor: SavedCursor; facts: SavedFacts; identity: Identity; model: SavedModel }
+  }
 }

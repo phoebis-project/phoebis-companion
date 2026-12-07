@@ -1,0 +1,239 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine, MockClock } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { fakeRouter } from './testing'
+import type { FakeOptions, FakeRouter, Reply } from './testing'
+
+const ROUTER_URL = 'http://127.0.0.1:1'
+const CONFIGURED = { options: { management_url: ROUTER_URL } }
+const LINE_OFF = { options: { management_url: ROUTER_URL, session_line: false } }
+const BOTH_OFF = { options: { management_url: ROUTER_URL, session_events: false, session_line: false } }
+const KEY = 'k-test'
+const T0 = 1_790_000_000_000
+const SESSION_PATH = '/v0/companion/session'
+// The mod reads whether the route answered a pin, and no member of it.
+const PIN = { state: 'live', agent: 'main' }
+
+function host(on: On, options: FakeOptions = {}): { clock: MockClock; router: FakeRouter } {
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  const clock = mock.clock(on, { now: T0 })
+  return { clock, router: fakeRouter(on, clock, { id: 'session-a', ...options }) }
+}
+
+async function start($: Engine, clock: MockClock): Promise<void> {
+  await $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+}
+
+async function prompt($: Engine, clock: MockClock): Promise<void> {
+  await $.prompt.submit({ text: 'hi', origin: { kind: 'composer' }, wait: false })
+  await clock.settle()
+}
+
+async function complete($: Engine, clock: MockClock): Promise<void> {
+  await $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: '', durationMs: 0, isAborted: false })
+  await clock.settle()
+}
+
+// The test's `$` declares no `prompt.edit`, but the kit raises it as the engine does.
+async function edit($: Engine, clock: MockClock): Promise<void> {
+  const prompt = ($ as unknown as { prompt: { edit: (e: unknown) => Promise<unknown> } }).prompt
+  await prompt.edit({ origin: { kind: 'composer' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'a' })
+  await clock.settle()
+}
+
+// A background command of the main agent, which parks it at the end of its turn.
+async function command($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
+  router.answerTool(() => ({ stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg-1' }))
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'toolu_1', command: 'sleep 600', run_in_background: true } as
+    Parameters<Engine['tool']['call']>[0])
+  await clock.settle()
+}
+
+// A stop event of the main agent, with the task registry the client attaches to it.
+async function stop($: Engine, clock: MockClock, tasks: { id: string; type: string; status: string }[]):
+  Promise<void> {
+  const classic = ($ as unknown as { classic: Record<string, (input: unknown) => Promise<unknown>> }).classic
+  await classic.Stop?.({ background_tasks: tasks, session_crons: [] })
+  await clock.settle()
+}
+
+function sessionGets(router: FakeRouter): FakeRouter['gets'] {
+  return router.gets.filter((get) => new URL(get.url).pathname.endsWith(SESSION_PATH))
+}
+
+// The cursor that each read of the session route sent.
+function afters(router: FakeRouter): (string | null)[] {
+  return sessionGets(router).map((get) => new URL(get.url).searchParams.get('after'))
+}
+
+test('the first acknowledgment with an action sequence starts one read, and an equal sequence starts no second one',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    await start($, clock)
+    await prompt($, clock)
+    expect(sessionGets(router)).toEqual([{
+      url: `${ROUTER_URL}/v0/companion/session?session_id=session-a&after=7`,
+      headers: { authorization: `Bearer ${KEY}` },
+    }])
+  })
+
+test('a moved action sequence starts a read, and the answered actions move the cursor', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setSession({ actions: [{ seq: 8, kind: 'hold_started' }, { seq: 9, kind: 'hold_started' }] })
+  router.setActionSequence(9)
+  await prompt($, clock)
+  router.setActionSequence(12)
+  await complete($, clock)
+  expect(afters(router)).toEqual(['7', '7', '9'])
+})
+
+test('a reload sends the cursor that the host holds', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on, { values: { cursor: { id: 'session-a', seq: 5 } } })
+  router.setActionSequence(9)
+  await start($, clock)
+  expect(afters(router)).toEqual(['5'])
+})
+
+test('the cursor reaches the host\'s state under its session', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setSession({ actions: [{ seq: 9, kind: 'hold_started' }] })
+  router.setActionSequence(9)
+  await prompt($, clock)
+  expect(router.values.get('cursor')).toEqual({ id: 'session-a', seq: 9 })
+})
+
+test('a key without the permission gets one read and one debug line', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.answerSession(() => ({ status: 403, body: { code: 'companion_not_permitted' } }))
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setActionSequence(8)
+  await prompt($, clock)
+  expect(afters(router)).toEqual(['7'])
+  expect(router.logs.map((line) => line.to)).toEqual(['debug'])
+})
+
+test('a 200 that is no session body counts as no read', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  // Something in front of the router answers its own page.
+  router.answerSession(() => ({ status: 200, body: '<!doctype html><title>Sign in</title>' }))
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  expect(afters(router)).toEqual(['7', '7'])
+})
+
+test('with the session line off, a turn\'s end and a heartbeat start no read', LINE_OFF, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  await complete($, clock)
+  await clock.advance(660_000)
+  expect(afters(router)).toEqual(['7'])
+})
+
+test('with both options off the mod sends no read', BOTH_OFF, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  expect(sessionGets(router)).toEqual([])
+  expect(router.logs).toEqual([])
+})
+
+test('the acknowledgment of the report that ends the main agent\'s turn starts a read', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  await complete($, clock)
+  expect(afters(router)).toEqual(['7', '7'])
+})
+
+test('a park change of the resting main agent starts no read', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  await command($, clock, router)
+  await complete($, clock)
+  // The registry no longer runs the command, so the main agent's park moves to idle.
+  await stop($, clock, [])
+  expect(afters(router)).toEqual(['7', '7'])
+})
+
+test('while the main agent is busy, the first heartbeat 60 seconds after the last read starts a read', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    router.setSession({ pin: PIN })
+    // The registration leaves the main agent busy, and the lease of 90 seconds puts the heartbeats 25 seconds apart.
+    await start($, clock)
+    await clock.advance(61_000)
+    await edit($, clock)
+    expect(afters(router)).toHaveLength(1)
+    await clock.advance(14_000)
+    expect(afters(router)).toHaveLength(2)
+  })
+
+test('while the main agent rests, the first heartbeat 10 minutes after the last read starts a read', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    await start($, clock)
+    await prompt($, clock)
+    await complete($, clock)
+    // The 23rd heartbeat, then the 24th.
+    await clock.advance(575_000)
+    expect(afters(router)).toHaveLength(2)
+    await clock.advance(25_000)
+    expect(afters(router)).toHaveLength(3)
+  })
+
+test('a turn\'s end acknowledged while a read is out starts one more read behind it', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  router.setSession({ pin: PIN })
+  await start($, clock)
+  await prompt($, clock)
+  let land = (): void => undefined
+  router.answerSession(() => new Promise<Reply>((resolve) => {
+    land = () => resolve({ status: 200, body: { protocol: 1, action_sequence: 7, actions: [], pin: PIN } })
+  }))
+  await clock.advance(75_000)
+  expect(afters(router)).toHaveLength(2)
+  await complete($, clock)
+  expect(afters(router)).toHaveLength(2)
+  land()
+  await clock.settle()
+  expect(afters(router)).toHaveLength(3)
+})
+
+test('a read without a pin is read again at the first busy heartbeat', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  await prompt($, clock)
+  router.setSession({ pin: PIN })
+  await clock.advance(25_000)
+  expect(afters(router)).toHaveLength(2)
+  await clock.advance(25_000)
+  expect(afters(router)).toHaveLength(2)
+})
+
+test('with both options off the cursor follows the acknowledged sequence', BOTH_OFF, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setActionSequence(9)
+  await prompt($, clock)
+  expect(sessionGets(router)).toEqual([])
+  expect(router.values.get('cursor')).toEqual({ id: 'session-a', seq: 9 })
+})
