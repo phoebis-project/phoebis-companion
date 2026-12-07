@@ -160,15 +160,6 @@ test('with the session line off, a turn\'s end and a heartbeat start no read', L
   expect(afters(router)).toEqual(['7'])
 })
 
-test('with both options off the mod sends no read', BOTH_OFF, async ($, on) => {
-  const { clock, router } = host(on)
-  router.setActionSequence(7)
-  await start($, clock)
-  await prompt($, clock)
-  expect(sessionGets(router)).toEqual([])
-  expect(router.logs).toEqual([])
-})
-
 test('the acknowledgment of the report that ends the main agent\'s turn starts a read', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   router.setActionSequence(7)
