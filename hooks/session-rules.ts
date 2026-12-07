@@ -39,11 +39,38 @@ export type Chip = {
   dim?: true
 }
 
+/** What a dialog shows: the cache chip's facts, the runway chip's, or each section. */
+export type Topic = 'all' | 'cache' | 'runway'
+
+export type Row = { label: string; value: string; note?: string; color?: 'error' | 'success' | 'warning' }
+
+export type Section = { id: 'bind' | 'cache' | 'pin' | 'runway'; title: string; rows: Row[] }
+
+/** One line of the dialog's body. */
+export type PaneLine =
+  | { kind: 'blank' }
+  | { kind: 'button' }
+  | { kind: 'note'; text: string }
+  | { kind: 'row'; row: Row }
+  | { kind: 'title'; text: string }
+
+export const PANE_COLUMNS = 72
+
 const MINUTE_MS = 60_000
+
+// The cells of a row's label, its indent included, and the fewest cells of a value that stands beside a note. A value
+// of that width or more takes one blank behind it, so it never touches its note.
+const LABEL_CELLS = 16
+const VALUE_CELLS = 14
 
 const CAUSES: Record<string, string> = {
   container: 'its requests carry a container',
   file: 'a block names an uploaded file',
+}
+
+const DROPS: Record<string, string> = {
+  advisor_tool_result: 'the advisor results',
+  web_search_tool_result: 'the search results',
 }
 
 // The chips that leave a narrow band, in turn. The cache chip and the runway chip stay at each width.
@@ -68,8 +95,16 @@ const RULES: Record<string, string> = {
   spent: 'a window of its account was spent',
 }
 
+const SHOWN: Record<Topic, Section['id'][]> = {
+  all: ['runway', 'bind', 'cache', 'pin'],
+  cache: ['cache'],
+  runway: ['runway', 'bind'],
+}
+
 // The keepalive's other two reasons, `idle_limit` and `parked_limit`, read as their words.
 const STOPS: Record<string, string> = { horizon: 'wake horizon' }
+
+const TITLES: Record<Topic, string> = { all: 'Session', cache: 'Cache', runway: 'Runway' }
 
 const WINDOWS: Record<string, string> = { five_hour: '5-hour window', seven_day: '7-day window' }
 
@@ -218,15 +253,27 @@ export function actionLine(action: Action, now: number): string | undefined {
   }
 }
 
-function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
-  const chip: Chip = { key: 'runway', text: 'runway unbounded', sep: ' · ' }
-  if (runway.session_minutes === null) return chip
+/** A runway of the route counted down from the read's instant. */
+function countdown(minutes: number | null, elapsed: number): string {
+  if (minutes === null) return 'unbounded'
+  const left = minutes * MINUTE_MS - elapsed
+  return left <= 0 ? 'none' : span(left)
+}
+
+/** The session's runway counted down from the read's instant, with the paint of the runway chip. */
+function sessionRunway(runway: SessionFacts['runway'], elapsed: number): Pick<Row, 'color' | 'value'> {
+  if (runway.session_minutes === null) return { value: 'unbounded' }
   const left = runway.session_minutes * MINUTE_MS - elapsed
-  if (left <= 0) return { ...chip, text: 'runway none', color: 'error' }
-  const text = `runway ${span(left)}`
+  if (left <= 0) return { value: 'none', color: 'error' }
   // The paint reads the minutes that the chip shows, so `30 min` takes none and `29 min` takes the warning color.
   const short = Math.round(left / MINUTE_MS) < 30
-  return short || runway.cut_by_bind ? { ...chip, text, color: 'warning' } : { ...chip, text }
+  return short || runway.cut_by_bind ? { value: span(left), color: 'warning' } : { value: span(left) }
+}
+
+function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
+  const { value, color } = sessionRunway(runway, elapsed)
+  const chip: Chip = { key: 'runway', text: `runway ${value}`, sep: ' · ' }
+  return color === undefined ? chip : { ...chip, color }
 }
 
 /** The chips of the line. `at` is the route's instant of the read and `now` the corrected clock, both in ms. */
@@ -270,4 +317,166 @@ export function fit(chips: Chip[], columns: number): Chip[] {
     kept = rest
   }
   return counted(kept, left)
+}
+
+export function titleOf(topic: Topic): string {
+  return TITLES[topic]
+}
+
+/** The topic of a pane's title: `cache` for `Cache`, `runway` for `Runway`, else `all`. */
+export function topicOf(title: string): Topic {
+  if (title === TITLES.cache) return 'cache'
+  return title === TITLES.runway ? 'runway' : 'all'
+}
+
+function percent(share: number | null): number {
+  // The route answers a share with each window that binds the pin.
+  return Math.round((share as number) * 100)
+}
+
+/** Each section of the dialog with its rows. `now` is the corrected clock. */
+export function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Section[] {
+  const { pin, cache, runway, bind, last_request: last } = view.facts
+  const elapsed = now - view.at
+  const time = (at: string): string => clockTime(Date.parse(at), now)
+  const hold = bind?.class === 'hold'
+  const own = runway.own
+  // An unbounded runway is the longest, and the sort reads two of them as equal.
+  const moves = runway.moves.map((move) => move.minutes)
+    .toSorted((a, b) => (b ?? Infinity) - (a ?? Infinity))
+    .map((minutes) => countdown(minutes, elapsed))
+  const accounts = moves.length === 1 ? '1 account' : `${moves.length} accounts`
+  const runwayRows: Row[] = [
+    {
+      label: 'session',
+      ...sessionRunway(runway, elapsed),
+      note: hold ? 'own account only (bound)' : 'best of own account and one move',
+    },
+    own === null
+      ? { label: 'own account', value: 'none', note: 'the account is no longer eligible' }
+      : {
+        label: 'own account',
+        value: countdown(own.minutes, elapsed),
+        note: own.window === null
+          ? undefined
+          : `${windowName(own.window)} at ${percent(own.utilization)} %, ceiling ${percent(own.ceiling)} %`,
+      },
+    {
+      label: 'after a move',
+      ...(hold
+        ? { value: 'closed', color: 'warning' as const }
+        : { value: moves.length === 0 ? 'none' : countdown(runway.best_move_minutes, elapsed) }),
+      note: moves.length === 0 ? 'no other account' : `${accounts}: ${moves.join(', ')}`,
+    },
+  ]
+  if (own !== null && own.window !== null && own.reset_at !== null) {
+    runwayRows.push({ label: 'window reset', value: time(own.reset_at) })
+  }
+  const sections: Section[] = [{ id: 'runway', title: 'Runway', rows: runwayRows }]
+  if (bind !== null) {
+    const blockType = bind.block_type as string
+    const bindRows: Row[] = [
+      {
+        label: 'class',
+        value: bind.class,
+        note: hold
+          ? 'the pin stays on its account'
+          : `a move drops ${DROPS[blockType] ?? `the results of ${blockType}`}`,
+      },
+      bind.cause === null
+        ? { label: 'cause', value: 'unknown', note: 'stored before the router kept causes' }
+        : {
+          label: 'cause',
+          value: words(bind.cause),
+          note: bind.cause === 'container' ? 'top level of the request' : `${blockType} in message ${bind.message_index}`,
+        },
+    ]
+    if (bind.since !== null) bindRows.push({ label: 'since', value: time(bind.since) })
+    if (bind.request_id !== null) bindRows.push({ label: 'request', value: bind.request_id })
+    if (bind.cause !== null) {
+      bindRows.push({
+        label: 'ends',
+        value: hold
+          ? 'with a request that refers to no account state'
+          : 'with a request that holds no search or advisor result',
+      })
+    }
+    sections.push({ id: 'bind', title: 'Bind', rows: bindRows })
+  }
+  // The state decides by the corrected clock, as the cache chip does.
+  const coldAt = Date.parse(cache.cold_at)
+  const coldTime = time(cache.cold_at)
+  const probe = cache.final_probe_at ?? cache.last_probe_at
+  const cacheRows: Row[] = [
+    coldAt > now
+      ? { label: 'state', value: 'warm', color: 'success', note: `cold in ${span(coldAt - now)}, at ${coldTime}` }
+      : { label: 'state', value: 'cold', color: 'warning', note: `for ${span(now - coldAt)}, since ${coldTime}` },
+    cache.next_probe_at === null
+      ? { label: 'next probe', value: 'none' }
+      : {
+        label: 'next probe',
+        value: `in ${span(Date.parse(cache.next_probe_at) - now)}`,
+        note: `at ${time(cache.next_probe_at)}`,
+      },
+    probe === null
+      ? { label: 'last probe', value: 'none' }
+      : { label: 'last probe', value: time(probe), note: Date.parse(probe) > now ? 'planned' : undefined },
+  ]
+  const stop = cache.stop
+  if (stop !== null) {
+    const limit = stop.reason === 'idle_limit' && stop.limit_seconds !== null
+      ? `${span(stop.limit_seconds * 1000)} without a turn`
+      : undefined
+    cacheRows.push({
+      label: cache.final_probe_at === null ? 'stopped at' : 'stops at',
+      value: stop.break_even ? 'break-even' : (STOPS[stop.reason] ?? words(stop.reason)),
+      note: stop.break_even ? 'a probe costs more than a cache write' : limit,
+    })
+  }
+  sections.push({ id: 'cache', title: 'Cache', rows: cacheRows })
+  const pinRows: Row[] = [
+    { label: 'account', value: pin.account, note: `${pin.funding}, ${pin.tier}` },
+    // The route answers a placement with each live pin.
+    { label: 'placed', value: pin.state === 'lapsed' ? 'lapsed' : time(pin.placed_at as string) },
+    { label: 'slow-down', value: pin.slow_down === null ? 'none' : `factor ${pin.slow_down.factor}` },
+    {
+      label: 'agents',
+      value: String(pin.agents),
+      note: pin.agents_elsewhere > 0 ? `${pin.agents_elsewhere} on another account` : undefined,
+    },
+  ]
+  if (last !== null) {
+    pinRows.push({
+      label: 'last request',
+      value: `${Math.round(last.cache_read_share * 100)} %`,
+      note: 'of the prompt read from the cache',
+    })
+  }
+  sections.push({ id: 'pin', title: 'Pin', rows: pinRows })
+  return sections
+}
+
+export function paneLines(view: { facts: SessionFacts; at: number }, topic: Topic, now: number): PaneLine[] {
+  const lines: PaneLine[] = [{ kind: 'note', text: `read at ${clockTime(view.at, now)}` }]
+  for (const section of sectionsOf(view, now)) {
+    if (!SHOWN[topic].includes(section.id)) continue
+    lines.push({ kind: 'blank' }, { kind: 'title', text: section.title })
+    for (const row of section.rows) lines.push({ kind: 'row', row })
+  }
+  if (topic !== 'all') lines.push({ kind: 'blank' }, { kind: 'button' })
+  return lines
+}
+
+function cut(text: string, room: number): string {
+  if (text.length <= room) return text
+  return room > 0 ? `${text.slice(0, room - 1)}…` : ''
+}
+
+/** The label, the value and the note of a row for a body of `columns` cells, each cut to its room. */
+export function cellsOf(row: Row, columns: number): { label: string; value: string; note: string } {
+  const label = `  ${row.label}`.padEnd(LABEL_CELLS)
+  const room = columns - LABEL_CELLS
+  if (row.note === undefined) return { label, value: cut(row.value, room), note: '' }
+  const width = Math.min(Math.max(row.value.length + 1, VALUE_CELLS), room)
+  return { label, value: cut(row.value, width).padEnd(width), note: cut(row.note, room - width) }
 }

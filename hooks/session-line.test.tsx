@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock, Mounted, MountTarget } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, PaneOpenArgs } from 'claude-code'
 import { BOUND_SESSION, fakeRouter, SAMPLE_SESSION } from './testing'
 import type { FakeRouter } from './testing'
 
@@ -30,11 +30,23 @@ const BAND = {
 
 type Band = Mounted<'terminal', 'AbovePrompt'>
 
-type Host = { clock: MockClock; router: FakeRouter; variables: Map<string, string> }
+// The dialog seated above the prompt, with a body as wide as the open asks for.
+const PANE = {
+  plugin: 'phoebis-companion',
+  component: 'Pane',
+  surface: 'terminal',
+  requestId: 'session-line',
+  props: { title: 'Runway', isFocused: true, bodyColumns: 72, placement: 'inline', scroll: { offset: 0, bodyRows: 40 },
+    view: {} },
+} as const
+
+type Pane = Mounted<'terminal', 'Pane'>
+
+type Host = { clock: MockClock; router: FakeRouter; variables: Map<string, string>; opened: PaneOpenArgs[] }
 
 // The host's variables stay open to a case, which changes the key between two starts as the person does in the
 // `/plugin` menu. The host draws a text of its own beneath the mod, since the kit of 2.1.299 holds nothing beneath a
-// render hook that passes.
+// render hook that passes, and it places each pane that the mod opens.
 function host(on: On, now = T0): Host {
   const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
   on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
@@ -44,9 +56,14 @@ function host(on: On, now = T0): Host {
     const { Text } = $.ui.resolve(e)
     return <Text>beneath</Text>
   })
+  const opened: PaneOpenArgs[] = []
+  on('ui.open', (_$, e) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
   router.setActionSequence(7)
   router.setSession(STANDING)
-  return { clock, router, variables }
+  return { clock, router, variables, opened }
 }
 
 async function start($: Engine, clock: MockClock): Promise<void> {
@@ -69,9 +86,18 @@ function mount($: Engine, props: { bodyColumns?: number; hasSurvey?: boolean } =
     MountTarget<'terminal', 'AbovePrompt'>)
 }
 
+function mountPane($: Engine, title: string): Promise<Pane> {
+  return $.ui.mount({ ...PANE, props: { ...PANE.props, title } })
+}
+
 // The text of each Text of the band, in order. Where the mod's hook passes, the band holds the host's text alone.
 async function shown(band: Band): Promise<string[]> {
   return (await band.findAll({ type: 'Text' })).map((found) => found.text)
+}
+
+// The text of each Text of the pane without the blanks that pad a cell.
+async function cells(pane: Pane): Promise<string[]> {
+  return (await pane.findAll({ type: 'Text' })).map((found) => found.text.trim())
 }
 
 // The bearer of each read of the session route, in order.
@@ -234,4 +260,78 @@ test('a registration that another live instance holds raises the mark', CONFIGUR
   // The retry under the backoff goes out one second later.
   await clock.advance(1000)
   expect(await shown(band)).not.toContain(REFUSED)
+})
+
+// The session route's answer for a bound pin at the sequence 7, with no action behind the cursor.
+const BOUND = { ...BOUND_SESSION, action_sequence: 7, actions: [] }
+
+test('a press on a chip opens the pane on its topic, as high as its lines', CONFIGURED, async ($, on) => {
+  const { clock, router, opened } = host(on)
+  router.setSession(BOUND)
+  await start($, clock)
+  const band = await mount($)
+  await band.press({ key: 'runway' })
+  await band.press({ key: 'cache' })
+  await band.press({ key: 'slow' })
+  const dialog = { id: 'session-line', focus: true, closeOnEscape: true, columns: 72 }
+  expect(opened).toMatchObject([
+    { ...dialog, title: 'Runway', rows: 16 },
+    { ...dialog, title: 'Cache', rows: 9 },
+    { ...dialog, title: 'Session', rows: 27 },
+  ])
+})
+
+test('the pane draws the topic of its title, and All detail opens each section', CONFIGURED, async ($, on) => {
+  const { clock, router, opened } = host(on)
+  router.setSession(BOUND)
+  await start($, clock)
+  const pane = await mountPane($, 'Runway')
+  expect(await cells(pane)).toContain('Runway')
+  expect(await cells(pane)).not.toContain('Cache')
+  expect((await pane.find({ type: 'Button', key: 'all' }))?.text).toBe('All detail')
+  await pane.press({ key: 'all' })
+  expect(opened.map((open) => open.title)).toEqual(['Session'])
+  // The kit leaves the title of a mounted pane as the case mounted it, where the client gives it the second open's.
+  await pane.redraw({ ...PANE.props, title: 'Session' })
+  expect(await cells(pane)).toContain('Cache')
+  expect(await pane.find({ type: 'Button', key: 'all' })).toBeUndefined()
+})
+
+test('an open reads the route where the last read is more than 10 seconds back', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  const band = await mount($)
+  await clock.advance(10_000)
+  await band.press({ key: 'runway' })
+  expect(bearers(router)).toHaveLength(1)
+  await clock.advance(1000)
+  await band.press({ key: 'runway' })
+  await clock.settle()
+  expect(bearers(router)).toHaveLength(2)
+})
+
+test('the pane draws again when a read lands', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setSession(BOUND)
+  await start($, clock)
+  const pane = await mountPane($, 'Runway')
+  expect(await cells(pane)).toContain('48 min')
+  const own = { ...BOUND.runway.own, minutes: 20 }
+  router.setSession({ ...BOUND, action_sequence: 8, runway: { ...BOUND.runway, session_minutes: 20, own } })
+  router.setActionSequence(8)
+  await prompt($, clock)
+  expect(await cells(pane)).toContain('20 min')
+})
+
+test('a press behind a refused report sends no read', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setSession(BOUND)
+  await start($, clock)
+  const band = await mount($)
+  router.answer(() => ({ status: 401 }))
+  await prompt($, clock)
+  await clock.advance(11_000)
+  await band.press({ key: 'runway' })
+  await clock.settle()
+  expect(bearers(router)).toHaveLength(1)
 })

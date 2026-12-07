@@ -1,7 +1,18 @@
 import { expect, test } from 'claude-code/testing'
-import { actionLine, chipsOf, clockTime, factsOf, fit, readOf, span } from './session-rules'
-import type { Action, Chip, SessionFacts, SessionRead } from './session-rules'
-import { BOUND_SESSION, SAMPLE_SESSION } from './testing'
+import {
+  actionLine,
+  cellsOf,
+  chipsOf,
+  clockTime,
+  factsOf,
+  fit,
+  paneLines,
+  readOf,
+  sectionsOf,
+  span,
+} from './session-rules'
+import type { Action, Chip, Row, Section, SessionFacts, SessionRead, Topic } from './session-rules'
+import { BOUND_SESSION, LAPSED_SESSION, SAMPLE_SESSION } from './testing'
 
 // A clock time reads local time, so each instant is built from local parts of a day in November or December 2026.
 function local(month: number, day: number, hour: number, minute: number): number {
@@ -192,4 +203,98 @@ test('a narrow band loses the hold, the slow-down, the companion mark and then t
   expect(keys(fit(chips, 101))).toEqual(['cache', 'cold', 'runway', 'companion', '+2'])
   expect(keys(fit(chips, 89))).toEqual(['cache', 'cold', 'runway', '+3'])
   expect(keys(fit(chips, 10))).toEqual(['cache', 'runway', '+3'])
+})
+
+// The dialog of a read at `now`, which counts no time down.
+function sectionsFrom(body: object, now = READ): Section[] {
+  return sectionsOf({ facts: factsFrom(body), at: now }, now)
+}
+
+// Each label stands in one section of the dialog alone.
+function rowOf(body: object, label: string, now = READ): Row | undefined {
+  return sectionsFrom(body, now).flatMap((section) => section.rows).find((row) => row.label === label)
+}
+
+function titles(body: object, topic: Topic): string[] {
+  return paneLines({ facts: factsFrom(body), at: READ }, topic, READ)
+    .flatMap((line) => (line.kind === 'title' ? [line.text] : []))
+}
+
+test('the runway dialog shows the bind only while the pin is bound', () => {
+  expect(titles(BOUND_SESSION, 'runway')).toEqual(['Runway', 'Bind'])
+  expect(titles(SAMPLE_SESSION, 'runway')).toEqual(['Runway'])
+  expect(titles(BOUND_SESSION, 'cache')).toEqual(['Cache'])
+  expect(titles(SAMPLE_SESSION, 'cache')).toEqual(['Cache'])
+})
+
+test('after a move reads closed under a hold, the longest runway else, and none with no other account', () => {
+  expect(rowOf(BOUND_SESSION, 'after a move')?.value).toBe('closed')
+  expect(rowOf(SAMPLE_SESSION, 'after a move')?.value).toBe('6 h 20 min')
+  const alone = { ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, best_move_minutes: 0, moves: [] } }
+  expect(rowOf(alone, 'after a move')).toEqual({ label: 'after a move', value: 'none', note: 'no other account' })
+})
+
+test('the runways after a move list the longest first, an unbounded one ahead', () => {
+  const moves = [
+    { account: '5be07a93', minutes: 130 },
+    { account: 'a81d0c2f', minutes: 380 },
+    { account: 'c40e61d8', minutes: 0 },
+    { account: 'e7d3b5a1', minutes: null },
+  ]
+  const body = { ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, best_move_minutes: null, moves } }
+  expect(rowOf(body, 'after a move')?.note).toBe('4 accounts: unbounded, 6 h 20 min, 2 h 10 min, none')
+})
+
+test('a window whose reset the router does not know shows no row for it', () => {
+  const own = { ...BOUND_SESSION.runway.own, reset_at: iso(11, 30, 18, 40) }
+  const known = { ...BOUND_SESSION, runway: { ...BOUND_SESSION.runway, own } }
+  expect(rowOf(known, 'window reset', NOW)?.value).toBe('18:40')
+  const unknown = { ...BOUND_SESSION, runway: { ...BOUND_SESSION.runway, own: { ...own, reset_at: null } } }
+  expect(rowOf(unknown, 'window reset', NOW)).toBeUndefined()
+  expect(rowOf(unknown, 'own account', NOW)?.note).toBe('5-hour window at 74 %, ceiling 90 %')
+})
+
+test('a bind that the router stored without a cause shows no row that it cannot fill', () => {
+  const bind = { class: 'hold', cause: null, block_type: null, message_index: null, since: null, request_id: null }
+  expect(sectionsFrom({ ...BOUND_SESSION, bind }).find((section) => section.id === 'bind')?.rows).toEqual([
+    { label: 'class', value: 'hold', note: 'the pin stays on its account' },
+    { label: 'cause', value: 'unknown', note: 'stored before the router kept causes' },
+  ])
+})
+
+test('a release bind names what a move drops from the block type', () => {
+  const advisor = { ...BOUND_SESSION.bind, class: 'release', cause: 'tool_result', block_type: 'advisor_tool_result',
+    message_index: 3 }
+  expect(rowOf({ ...BOUND_SESSION, bind: advisor }, 'class')?.note).toBe('a move drops the advisor results')
+  const search = { ...advisor, cause: 'web_search', block_type: 'web_search_tool_result' }
+  expect(rowOf({ ...BOUND_SESSION, bind: search }, 'class')?.note).toBe('a move drops the search results')
+})
+
+test('a plan that stopped reads stopped at, with the newest probe sent', () => {
+  const working = { ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, final_probe_at: iso(11, 30, 16, 48) } }
+  expect(rowOf(working, 'stops at', NOW)?.value).toBe('idle limit')
+  expect(rowOf(working, 'last probe', NOW)).toEqual({ label: 'last probe', value: '16:48', note: 'planned' })
+  const lapsed = { ...LAPSED_SESSION, cache: { ...LAPSED_SESSION.cache, last_probe_at: iso(11, 29, 11, 7) } }
+  expect(rowOf(lapsed, 'stopped at', NOW)?.value).toBe('idle limit')
+  expect(rowOf(lapsed, 'last probe', NOW)).toEqual({ label: 'last probe', value: '11-29 11:07' })
+})
+
+test('a stop names its limit only where the router knows one', () => {
+  // The sample's plan stops at an idle limit of 12,600 seconds.
+  expect(rowOf(SAMPLE_SESSION, 'stops at')?.note).toBe('3 h 30 min without a turn')
+  const stop = { ...SAMPLE_SESSION.cache.stop, limit_seconds: null }
+  expect(rowOf({ ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, stop } }, 'stops at'))
+    .toEqual({ label: 'stops at', value: 'idle limit' })
+})
+
+test('a cell that does not fit is cut with an ellipsis, and a value keeps a blank ahead of its note', () => {
+  // The label takes 16 cells with its indent, the value 14 and the note 20, so the row fills 50.
+  const agents = { label: 'agents', value: '5', note: '2 on another account' }
+  expect(cellsOf(agents, 50).note).toBe('2 on another account')
+  expect(cellsOf(agents, 49).note).toBe('2 on another accou…')
+  const request = { label: 'request', value: 'req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d' }
+  expect(cellsOf(request, 72).value).toBe('req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d')
+  const probe = { label: 'next probe', value: 'in under 1 min', note: 'at 14:08' }
+  expect(cellsOf(probe, 72)).toEqual({ label: '  next probe    ', value: 'in under 1 min ', note: 'at 14:08' })
+  expect(cellsOf(probe, 24)).toEqual({ label: '  next probe    ', value: 'in unde…', note: '' })
 })

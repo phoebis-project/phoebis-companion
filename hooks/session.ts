@@ -19,6 +19,8 @@ const BUSY_READ_MS = 60_000
 const REST_READ_MS = 600_000
 // The line counts in whole minutes, so a redraw every 30 seconds keeps it at most half a minute behind the clock.
 const TICK_MS = 30_000
+// The open of the dialog reads the route only behind an older read, so a run of presses on the chips sends one read.
+const OPEN_READ_MS = 10_000
 
 const NOT_PERMITTED = 'the router key may not read the session route (companion_not_permitted), so the mod draws no ' +
   'session line and writes no session event line'
@@ -58,6 +60,11 @@ type Following = {
   reportMark: Mark | undefined
   /** Why the last read failed, until a good read. */
   readMark: Mark | undefined
+  /**
+   * The settings and the save of the last acknowledgment that carried a sequence, which the open of the dialog reads
+   * under. Undefined behind a refused report, so a press sends no read under a key that the router refused.
+   */
+  link: { config: Settings; persist: () => void } | undefined
 }
 
 /** What the session line draws: the kept facts with their instant and offset, and the companion mark. */
@@ -78,7 +85,7 @@ let timer: Timer | undefined
 
 // The loader refuses a module that passes `$` to a kept callback or to a nested function, so the redraw and its timer
 // stand at the top level.
-function redraw($: EngineInterface): void {
+export function redraw($: EngineInterface): void {
   try {
     $.ui.invalidate('ui.render')
   } catch {
@@ -121,6 +128,7 @@ export function followSession(sessionId: string, cursor: number | undefined): vo
     kept: undefined,
     reportMark: undefined,
     readMark: undefined,
+    link: undefined,
   }
 }
 
@@ -146,6 +154,7 @@ export function reportFailed($: EngineInterface, mark: Mark): void {
   const own = following
   if (own === undefined || own.reportMark === mark) return
   own.reportMark = mark
+  if (mark === 'refused') own.link = undefined
   changed($)
 }
 
@@ -202,8 +211,9 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     return
   }
   if (ack.actionSequence === undefined) {
-    // A router rolled back during the session answers no sequence, and the kept read would count down figures that it
-    // no longer answers.
+    // A router rolled back during the session answers no sequence and serves no session route, and the kept read would
+    // count down figures that it no longer answers.
+    own.link = undefined
     if (own.kept !== undefined) {
       own.kept = undefined
       changed($)
@@ -213,6 +223,7 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     say($, NO_SEQUENCE, { to: 'debug' })
     return
   }
+  own.link = { config, persist }
   // A client process that holds no cursor writes no line for an action that an earlier process could have shown.
   if (own.cursor === undefined) {
     own.cursor = ack.actionSequence
@@ -239,6 +250,14 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     return
   }
   void read($, config, own, persist)
+}
+
+/** Starts a read where the last good one is more than 10 seconds back. */
+export function refreshSession($: EngineInterface, now: number): void {
+  const own = following
+  const link = own?.link
+  if (own === undefined || link === undefined || own.reading || now - own.readAt <= OPEN_READ_MS) return
+  void read($, link.config, own, link.persist)
 }
 
 async function read($: EngineInterface, config: Settings, own: Following, persist: () => void): Promise<void> {
