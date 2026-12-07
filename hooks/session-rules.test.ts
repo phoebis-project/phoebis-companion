@@ -256,6 +256,21 @@ test('a plan that stopped reads stopped at, with the newest probe sent', () => {
   expect(rowOf(lapsed, 'last probe', NOW)).toEqual({ label: 'last probe', value: '11-29 11:07' })
 })
 
+test('a next probe that the clock reached reads passed, at its clock time', () => {
+  const due = local(11, 30, 14, 58)
+  const body = { ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, next_probe_at: iso(11, 30, 14, 58) } }
+  expect(rowOf(body, 'next probe', due - 1000))
+    .toEqual({ label: 'next probe', value: 'in under 1 min', note: 'at 14:58' })
+  expect(rowOf(body, 'next probe', due)).toEqual({ label: 'next probe', value: 'passed', note: 'at 14:58' })
+})
+
+test('a final probe that the clock reached reads stopped at', () => {
+  const final = local(11, 30, 16, 48)
+  const body = { ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, final_probe_at: iso(11, 30, 16, 48) } }
+  expect(rowOf(body, 'stops at', final - 1000)?.value).toBe('idle limit')
+  expect(rowOf(body, 'stopped at', final)?.value).toBe('idle limit')
+})
+
 test('a stop names its limit only where the router knows one', () => {
   // The sample's plan stops at an idle limit of 12,600 seconds.
   expect(rowOf(SAMPLE_SESSION, 'stops at')?.note).toBe('3 h 30 min without a turn')

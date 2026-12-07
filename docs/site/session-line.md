@@ -149,9 +149,9 @@ Pin
 | Row | Value | Note |
 | --- | --- | --- |
 | `state` | `warm` or `cold` | `cold in <span>, at <clock time>`, or `for <span>, since <clock time>` |
-| `next probe` | `in <span>`, or `none` | `at <clock time>` |
+| `next probe` | `in <span>`, `passed` once the clock reaches the instant, or `none` | `at <clock time>` |
 | `last probe` | The plan's final probe, or the newest probe sent where the plan stopped, or `none` | `planned` for a probe that lies ahead |
-| `stops at`, or `stopped at` where the plan stopped | `break-even` where the ceiling that ends the plan is the break-even, else the keepalive's reason in words: `idle limit`, `parked limit`, `wake horizon`, or another word of the router with spaces for its underscores. The row is left out where the router answers no reason | `<length> without a turn` for the idle limit where the router names its length, `a probe costs more than a cache write` for the break-even, else none |
+| `stops at`, or `stopped at` where the plan stopped or the clock reached its final probe | `break-even` where the ceiling that ends the plan is the break-even, else the keepalive's reason in words: `idle limit`, `parked limit`, `wake horizon`, or another word of the router with spaces for its underscores. The row is left out where the router answers no reason | `<length> without a turn` for the idle limit where the router names its length, `a probe costs more than a cache write` for the break-even, else none |
 
 **Pin.** The account shows under the pseudonym that the allowance tool gives it.
 

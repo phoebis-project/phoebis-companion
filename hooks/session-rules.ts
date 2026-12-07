@@ -402,20 +402,21 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
     }
     sections.push({ id: 'bind', title: 'Bind', rows: bindRows })
   }
-  // The state decides by the corrected clock, as the cache chip does.
+  // The rows decide by the corrected clock, as the cache chip does, since an open pane redraws between two reads.
   const coldAt = Date.parse(cache.cold_at)
   const coldTime = timeOf(cache.cold_at, now)
+  const nextAt = cache.next_probe_at === null ? null : Date.parse(cache.next_probe_at)
   const probe = cache.final_probe_at ?? cache.last_probe_at
   const cacheRows: Row[] = [
     coldAt > now
       ? { label: 'state', value: 'warm', color: 'success', note: `cold in ${span(coldAt - now)}, at ${coldTime}` }
       : { label: 'state', value: 'cold', color: 'warning', note: `for ${span(now - coldAt)}, since ${coldTime}` },
-    cache.next_probe_at === null
+    nextAt === null
       ? { label: 'next probe', value: 'none' }
       : {
         label: 'next probe',
-        value: `in ${span(Date.parse(cache.next_probe_at) - now)}`,
-        note: `at ${timeOf(cache.next_probe_at, now)}`,
+        value: nextAt > now ? `in ${span(nextAt - now)}` : 'passed',
+        note: `at ${clockTime(nextAt, now)}`,
       },
     probe === null
       ? { label: 'last probe', value: 'none' }
@@ -427,7 +428,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
       ? `${span(stop.limit_seconds * 1000)} without a turn`
       : undefined
     cacheRows.push({
-      label: cache.final_probe_at === null ? 'stopped at' : 'stops at',
+      label: cache.final_probe_at !== null && Date.parse(cache.final_probe_at) > now ? 'stops at' : 'stopped at',
       value: stopWord(stop.reason, stop.break_even),
       note: stop.break_even ? 'a probe costs more than a cache write' : limit,
     })
