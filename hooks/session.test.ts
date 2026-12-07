@@ -186,13 +186,24 @@ test('while the main agent is busy, the first heartbeat 60 seconds after the las
     const { clock, router } = host(on)
     router.setActionSequence(7)
     router.setSession({ pin: PIN })
-    // The registration leaves the main agent busy, and the lease of 90 seconds puts the heartbeats 25 seconds apart.
+    // The prompt leaves the main agent busy, and the lease of 90 seconds puts the heartbeats 25 seconds apart.
     await start($, clock)
+    await prompt($, clock)
     await clock.advance(61_000)
     await edit($, clock)
     expect(afters(router)).toHaveLength(1)
     await clock.advance(14_000)
     expect(afters(router)).toHaveLength(2)
+  })
+
+test('a session that waits for its first prompt counts as idle for the heartbeats\' reads', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    // The main agent is busy from the registration, and the route answers no pin before the first request.
+    await start($, clock)
+    await clock.advance(75_000)
+    expect(afters(router)).toEqual(['7'])
   })
 
 test('while the main agent rests, the first heartbeat 10 minutes after the last read starts a read', CONFIGURED,

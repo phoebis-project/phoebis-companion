@@ -36,6 +36,11 @@ type Following = {
   pinned: boolean
   /** The main agent's turn ended, and no read has started at a rest report since. */
   turnEnded: boolean
+  /**
+   * The main agent took a prompt or ended a turn. The router holds it busy from the registration, so until then the
+   * session counts as idle for the reads at a heartbeat.
+   */
+  started: boolean
   /** The debug line of a router without the action sequence is written. */
   told: boolean
   /** The router refused the key for the route. */
@@ -48,7 +53,7 @@ export type Acknowledged = {
   /** The main agent is busy. */
   busy: boolean
   now: number
-  report: 'heartbeat' | 'other' | 'rest'
+  report: 'heartbeat' | 'other' | 'prompt' | 'rest'
 }
 
 let needs = { events: false, line: false }
@@ -70,6 +75,7 @@ export function followSession(sessionId: string, cursor: number | undefined): vo
     again: false,
     pinned: false,
     turnEnded: false,
+    started: false,
     told: false,
     withheld: false,
   }
@@ -115,13 +121,17 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     own.cursor = ack.actionSequence
     persist()
   }
+  if (ack.report === 'prompt' || ack.report === 'rest') own.started = true
+  // A session that waits for its first prompt would otherwise read at each heartbeat, since the route answers no pin
+  // before the first request.
+  const busy = ack.busy && own.started
   const heartbeat = needs.line && ack.report === 'heartbeat'
   const moved = ack.actionSequence !== own.readSequence
   const turnEnd = needs.line && ack.report === 'rest' && own.turnEnded
-  const paced = heartbeat && ack.now - own.readAt >= (ack.busy ? BUSY_READ_MS : REST_READ_MS)
+  const paced = heartbeat && ack.now - own.readAt >= (busy ? BUSY_READ_MS : REST_READ_MS)
   // The registration's read answers no pin for a session that sent no request yet, and a first placement records no
   // action, so the row of a first request would otherwise wait for the busy pace.
-  const unpinned = heartbeat && ack.busy && !own.pinned
+  const unpinned = heartbeat && busy && !own.pinned
   if (!moved && !turnEnd && !paced && !unpinned) return
   if (ack.report === 'rest') own.turnEnded = false
   // Answers that land in no stated order could set the cursor back, so one read is out at a time, and the one that is
