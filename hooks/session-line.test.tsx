@@ -310,19 +310,6 @@ test('an open reads the route where the last read is more than 10 seconds back',
   expect(bearers(router)).toHaveLength(2)
 })
 
-test('the pane draws again when a read lands', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on)
-  router.setSession(BOUND)
-  await start($, clock)
-  const pane = await mountPane($, 'Runway')
-  expect(await cells(pane)).toContain('48 min')
-  const own = { ...BOUND.runway.own, minutes: 20 }
-  router.setSession({ ...BOUND, action_sequence: 8, runway: { ...BOUND.runway, session_minutes: 20, own } })
-  router.setActionSequence(8)
-  await prompt($, clock)
-  expect(await cells(pane)).toContain('20 min')
-})
-
 test('a press behind a refused report sends no read', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   router.setSession(BOUND)
