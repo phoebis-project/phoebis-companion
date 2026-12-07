@@ -85,6 +85,18 @@ function afters(router: FakeRouter): (string | null)[] {
   return sessionGets(router).map((get) => new URL(get.url).searchParams.get('after'))
 }
 
+// Holds the session route's next answer, which carries the action `BIND_ENDED`, and answers the function that lands it.
+function holdBindEnded(router: FakeRouter): () => void {
+  let land = (): void => undefined
+  router.answerSession(() => new Promise<Reply>((resolve) => {
+    land = () => resolve({
+      status: 200,
+      body: { protocol: 1, now: '2026-11-30T14:07:00Z', action_sequence: 8, actions: [BIND_ENDED], pin: null },
+    })
+  }))
+  return () => land()
+}
+
 test('the first acknowledgment with an action sequence starts one read, and an equal sequence starts no second one',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
@@ -306,6 +318,59 @@ test('with the event lines off the actions write no line and still move the curs
   expect(router.logs).toEqual([])
   expect(afters(router)).toEqual(['7', '7', '11'])
 })
+
+test('an answer that lands after the host left the session writes no line', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  const land = holdBindEnded(router)
+  router.setActionSequence(8)
+  await prompt($, clock)
+  // A /clear moves the host with no start.
+  router.setId('session-b')
+  land()
+  await clock.settle()
+  expect(router.logs).toEqual([])
+})
+
+test('an answer that lands after the session ended and was revived writes its lines once', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    await start($, clock)
+    const land = holdBindEnded(router)
+    router.setActionSequence(8)
+    await prompt($, clock)
+    router.setSession({ actions: [BIND_ENDED] })
+    await $.session.end({ reason: 'other', sessionId: 'session-a', resume: { id: 'session-a' } })
+    await clock.settle()
+    // A fresh record's first sequence is the clock's, so the revival comes after the millisecond the end took.
+    await clock.advance(1000)
+    await prompt($, clock)
+    land()
+    await clock.settle()
+    expect(router.logs).toEqual([BIND_ENDED_LINE])
+  })
+
+test('an id read that does not answer behind the fetch leaves the next trigger its read', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    await start($, clock)
+    router.setActionSequence(8)
+    router.answerSession(() => {
+      // The read asks the host's id once this answer lands.
+      router.delayId(120_000)
+      return {
+        status: 200,
+        body: { protocol: 1, now: '2026-11-30T14:07:00Z', action_sequence: 8, actions: [], pin: null },
+      }
+    })
+    await prompt($, clock)
+    expect(afters(router)).toHaveLength(2)
+    await clock.advance(25_000)
+    expect(afters(router)).toHaveLength(3)
+  })
 
 test('a line decides the date of a clock time on the route\'s clock', CONFIGURED, async ($, on) => {
   // 00:00:20 of 1 December, local time.

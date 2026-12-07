@@ -151,6 +151,14 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     const response = await answerWithin($, WAIT_MS, $.http.fetch(url, { headers: bearer(config.key) }),
       () => undefined)
     if (response === undefined) return
+    // A /clear or a /resume moves the host with no start, and a session that ended and was revived under its id is
+    // followed anew with the saved cursor, so an answer for a session that the host or the module left would write its
+    // lines into another conversation's transcript or beside the next read's. Another plugin's hook can hold the id
+    // call, which would keep the read out for good, so these reads take the fetch's bound.
+    const behind = await answerWithin($, WAIT_MS, Promise.all([$.session.id(), $.clock.now()]), () => undefined)
+    if (behind === undefined) return
+    const [here, landed] = behind
+    if (following !== own || here !== own.sessionId) return
     if (response.status === 403 && parsed(response.text).code === 'companion_not_permitted') {
       // Each further read would write one more refused request into the router's log.
       own.withheld = true
@@ -159,7 +167,6 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     }
     const body = readOf(response.text)
     if (body === undefined) return
-    const landed = await $.clock.now()
     own.readSequence = body.action_sequence
     own.readAt = landed
     own.pinned = typeof body.pin === 'object' && body.pin !== null
