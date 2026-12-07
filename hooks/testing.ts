@@ -16,11 +16,11 @@ import type { Engine, MockClock, MockClockOptions } from 'claude-code/testing'
 import type { Identity } from '../types'
 import type { Body } from './rules'
 
-// The recorded host beneath every mod test: the router behind `$.http.fetch` (the posted reports and the allowance
-// GETs), the session's id and place, the environment writes, the state the host holds for the plugin, the plugin's own
-// store, the commands that read the client process and the branch, the log, the toasts, the tools the mod registers,
-// the agent list, and the engine's own answers to the events a replay or a settings change raises, so no bottom hook
-// throws for an event the mod passes on.
+// The recorded host beneath every mod test: the router behind `$.http.fetch` (the posted reports and the GETs of the
+// allowance and session routes), the session's id and place, the environment writes, the state the host holds for the
+// plugin, the plugin's own store, the commands that read the client process and the branch, the log, the toasts, the
+// tools the mod registers, the agent list, and the engine's own answers to the events a replay or a settings change
+// raises, so no bottom hook throws for an event the mod passes on.
 
 type Ack = {
   session_id: string
@@ -30,9 +30,15 @@ type Ack = {
   agent_id?: string
   request_generation?: number
   agents?: { agent_id: string; state: string; request_generation: number }[]
+  action_sequence?: number
 }
 
 type Refusal = { code: string; instance_id?: string; request_generation?: number }
+
+/** The values the mod saves in the host's state beside its identity. */
+type SavedKey = 'cursor' | 'facts' | 'model'
+
+const SESSION_PATH = '/v0/companion/session'
 
 /**
  * What the router answers one request with: a status and a body, or a transport failure. A body that is a string is
@@ -151,8 +157,20 @@ export type FakeRouter = {
   post: (body: Record<string, unknown>) => Promise<{ status: number }>
   /** Replaces the default answer for the next request, and several calls answer the next requests in turn. */
   answer: (fn: Answer) => void
-  /** Replaces the default answer, a `200` with `SAMPLE_ALLOWANCE`, for the next GET, and several calls queue up. */
+  /**
+   * Replaces the default answer, a `200` with `SAMPLE_ALLOWANCE`, for the next GET of the allowance route, and several
+   * calls queue up.
+   */
   answerGet: (fn: GetAnswer) => void
+  /** Scripts the next GET of the session route, and several calls answer the next ones in turn. */
+  answerSession: (fn: GetAnswer) => void
+  /**
+   * Sets the `action_sequence` of each acknowledgment from here on and of the standing session. Unset, the
+   * acknowledgments carry none, as those of a router without the session route.
+   */
+  setActionSequence: (sequence: number | undefined) => void
+  /** Replaces the members of the standing session, which the session route answers where no script stands. */
+  setSession: (members: Record<string, unknown>) => void
   /**
    * Scripts the result of the next hand-built `tool.call`, and several calls answer the next calls in turn. A
    * function that answers a promise holds the call until it settles, as a tool that runs for a while does.
@@ -211,9 +229,9 @@ export type FakeRouter = {
    */
   delayStoreWrite: (ms: number) => void
   /** Holds the next `$.state.set` of that value for this long on the clock before the write lands. */
-  delayWrite: (key: 'facts' | 'model', ms: number) => void
+  delayWrite: (key: SavedKey, ms: number) => void
   /** Holds each `$.state.set` of that value from here on for this long on the clock before it lands. */
-  delayWrites: (key: 'facts' | 'model', ms: number) => void
+  delayWrites: (key: SavedKey, ms: number) => void
   /**
    * Denies the next `$.env.set` of the instance header (`ANTHROPIC_CUSTOM_HEADERS`) with the reason, as another
    * plugin's hook on the variable does, which rejects the call.
@@ -237,9 +255,9 @@ export type FakeRouter = {
   /** Denies the next `$.tool.register` with the reason, as an engine that refuses the spec does. */
   denyRegister: (reason: string) => void
   /** Denies the next `$.state.set` of that value with the reason, which rejects the call. */
-  denyWrite: (key: 'facts' | 'model', reason: string) => void
+  denyWrite: (key: SavedKey, reason: string) => void
   /** Denies each `$.state.set` of that value from here on with the reason. */
-  denyWrites: (key: 'facts' | 'model', reason: string) => void
+  denyWrites: (key: SavedKey, reason: string) => void
   /**
    * Holds the next `$.agent.list()` and answers the function that lands it. The held read answers the rows that stood
    * when the mod asked, as a list that the client built ahead of a later change does. The function throws where the
@@ -250,7 +268,7 @@ export type FakeRouter = {
    * Holds the next `$.state.set` of that value and answers the function that lands it. The function throws where the
    * write it holds never started.
    */
-  holdWrite: (key: 'facts' | 'model') => () => void
+  holdWrite: (key: SavedKey) => () => void
 }
 
 type SpawnAnswer = { agentId: string; teammateId?: string }
@@ -440,6 +458,9 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   let agents: Pick<AgentInfo, 'description' | 'id' | 'name' | 'parentId' | 'status' | 'teammateId' | 'type'>[] = []
   const answers: Answer[] = []
   const getAnswers: GetAnswer[] = []
+  const sessionAnswers: GetAnswer[] = []
+  let actionSequence: number | undefined
+  let standing: Record<string, unknown> = {}
   const tools: ((e: { tool: string }) => unknown)[] = []
   const spawns: (() => SpawnAnswer | Promise<SpawnAnswer>)[] = []
   const gits: (() => GitAnswer | Promise<GitAnswer>)[] = []
@@ -455,9 +476,9 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   const listDenials: string[] = []
   const listHolds: { land?: () => void }[] = []
   const registerDenials: string[] = []
-  const writeDenials: Record<'facts' | 'model', string[]> = { facts: [], model: [] }
-  const writeHolds: Record<'facts' | 'model', { land?: () => void }[]> = { facts: [], model: [] }
-  const writesDenial: Partial<Record<'facts' | 'model', string>> = {}
+  const writeDenials: Record<SavedKey, string[]> = { cursor: [], facts: [], model: [] }
+  const writeHolds: Record<SavedKey, { land?: () => void }[]> = { cursor: [], facts: [], model: [] }
+  const writesDenial: Partial<Record<SavedKey, string>> = {}
   let envSetDelayMs = 0
   let gitDelayMs = 0
   let idDelayMs = 0
@@ -466,8 +487,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   let registerDelayMs = 0
   let storeDelayMs = 0
   let storeWriteDelayMs = 0
-  const writeDelayMs: Record<'facts' | 'model', number> = { facts: 0, model: 0 }
-  const writesDelayMs: Record<'facts' | 'model', number> = { facts: 0, model: 0 }
+  const writeDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
+  const writesDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
   // The agents the router holds per session, each with its generation.
   const held = new Map<string, Map<string, number>>()
   // The last sequence the router took per session and instance, so a report at or below it is refused as the router
@@ -542,6 +563,15 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     },
     answerGet: (fn) => {
       getAnswers.push(fn)
+    },
+    answerSession: (fn) => {
+      sessionAnswers.push(fn)
+    },
+    setActionSequence: (sequence) => {
+      actionSequence = sequence
+    },
+    setSession: (members) => {
+      standing = members
     },
     answerTool: (fn) => {
       tools.push(fn)
@@ -657,7 +687,32 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
         request_generation: generation,
       }))
     }
+    if (actionSequence !== undefined) ack.action_sequence = actionSequence
     return ack
+  }
+
+  // The session route's answer where no script stands: the refusals of a query in the order of the route's checks,
+  // then the standing session with the actions above `after`, of which a query without `after` gets none.
+  function sessionReply(url: URL): Reply {
+    const after = url.searchParams.get('after')
+    if (url.searchParams.get('session_id') === null) return { status: 400, body: { code: 'invalid_identity' } }
+    if (after !== null && !/^\d+$/.test(after)) return { status: 400, body: { code: 'invalid_cursor' } }
+    const actions = Array.isArray(standing.actions) ? (standing.actions as { seq: number }[]) : []
+    return {
+      status: 200,
+      body: {
+        protocol: 1,
+        now: new Date(clock.now()).toISOString(),
+        action_sequence: actionSequence ?? 0,
+        pin: null,
+        cache: null,
+        runway: null,
+        bind: null,
+        last_request: null,
+        ...standing,
+        actions: actions.filter((action) => after !== null && action.seq > Number(after)),
+      },
+    }
   }
 
   async function fetched(e: OpEventOf['http.fetch']): Promise<OpEventResult<'http.fetch'>> {
@@ -668,8 +723,15 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
         Object.entries(init.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
       )
       router.gets.push({ url: e.url, headers })
-      const scripted = getAnswers.shift()
-      const reply = scripted === undefined ? { status: 200, body: SAMPLE_ALLOWANCE } : await scripted(e.url, headers)
+      const url = new URL(e.url)
+      let reply: Reply
+      if (url.pathname.endsWith(SESSION_PATH)) {
+        const scripted = sessionAnswers.shift()
+        reply = scripted === undefined ? sessionReply(url) : await scripted(e.url, headers)
+      } else {
+        const scripted = getAnswers.shift()
+        reply = scripted === undefined ? { status: 200, body: SAMPLE_ALLOWANCE } : await scripted(e.url, headers)
+      }
       return 'fail' in reply ? { deny: reply.fail } : { value: response(reply) }
     }
     router.targets.push({ method: init.method ?? 'GET', url: e.url })
