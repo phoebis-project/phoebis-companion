@@ -195,9 +195,9 @@ took no prompt and ended no turn yet counts as not busy for both points, althoug
 registration. With Session line off and Session event lines on, the mod reads at the points 1 and 2 alone, and with both
 off it reads at none.
 
-One read is out at a time, and it waits up to three seconds for its answer. A point that falls due meanwhile starts one
-more read behind it, so a burst of reports can cost one read more than the sequence asks for. A read that fails keeps
-what the last good read answered and raises the companion mark of the session line ([The
+One read is out at a time, and it waits up to three seconds for its answer. An acknowledgment at which a read falls due
+meanwhile starts one more read behind it, so a burst of reports can cost one read more than the sequence asks for. A
+read that fails keeps what the last good read answered and raises the companion mark of the session line ([The
 line](session-line.md#the-line)), and the next acknowledgment at which a read is due tries again. An answer that lands
 after a `/clear` or a `/resume` replaced the session is dropped.
 
