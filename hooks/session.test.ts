@@ -7,16 +7,34 @@ import type { FakeOptions, FakeRouter, Reply } from './testing'
 const ROUTER_URL = 'http://127.0.0.1:1'
 const CONFIGURED = { options: { management_url: ROUTER_URL } }
 const LINE_OFF = { options: { management_url: ROUTER_URL, session_line: false } }
+const EVENTS_OFF = { options: { management_url: ROUTER_URL, session_events: false } }
 const BOTH_OFF = { options: { management_url: ROUTER_URL, session_events: false, session_line: false } }
 const KEY = 'k-test'
 const T0 = 1_790_000_000_000
 const SESSION_PATH = '/v0/companion/session'
 // The mod reads whether the route answered a pin, and no member of it.
 const PIN = { state: 'live', agent: 'main' }
+const BIND_ENDED = { seq: 8, at: '2026-11-30T14:06:00Z', kind: 'bind_ended', class: 'hold', cause: 'container' }
+const BIND_ENDED_LINE = { text: 'the bind ended: the last request carries no container', to: 'transcript' }
+// Behind the cursor 7: two actions that take a line, a kind that the mod does not know and one that the line shows.
+const ACTIONS = [
+  BIND_ENDED,
+  { seq: 9, at: '2026-11-30T14:06:10Z', kind: 'some_new_kind' },
+  { seq: 10, at: '2026-11-30T14:06:20Z', kind: 'hold_started', reason: 'slow_down', window: 'five_hour' },
+  {
+    seq: 11,
+    at: '2026-11-30T14:06:30Z',
+    kind: 'pin_moved',
+    rule: 'shed',
+    account: 'a81d0c2f',
+    rewrite_tokens: 0,
+    dropped_thinking_tokens: null,
+  },
+]
 
-function host(on: On, options: FakeOptions = {}): { clock: MockClock; router: FakeRouter } {
+function host(on: On, options: FakeOptions = {}, now = T0): { clock: MockClock; router: FakeRouter } {
   mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
-  const clock = mock.clock(on, { now: T0 })
+  const clock = mock.clock(on, { now })
   return { clock, router: fakeRouter(on, clock, { id: 'session-a', ...options }) }
 }
 
@@ -259,4 +277,63 @@ test('with both options off the cursor follows the acknowledged sequence', BOTH_
   await prompt($, clock)
   expect(sessionGets(router)).toEqual([])
   expect(router.values.get('cursor')).toEqual({ id: 'session-a', seq: 9 })
+})
+
+test('the answered actions become transcript lines in their order, and a kind without a text moves the cursor alone',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    await start($, clock)
+    router.setSession({ actions: ACTIONS })
+    router.setActionSequence(11)
+    await prompt($, clock)
+    await complete($, clock)
+    expect(router.logs).toEqual([
+      BIND_ENDED_LINE,
+      { text: 'the pin moved to account a81d0c2f (a shedding round moved it)', to: 'transcript' },
+    ])
+    expect(afters(router)).toEqual(['7', '7', '11'])
+  })
+
+test('with the event lines off the actions write no line and still move the cursor', EVENTS_OFF, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setSession({ actions: ACTIONS })
+  router.setActionSequence(11)
+  await prompt($, clock)
+  await complete($, clock)
+  expect(router.logs).toEqual([])
+  expect(afters(router)).toEqual(['7', '7', '11'])
+})
+
+test('a line decides the date of a clock time on the route\'s clock', CONFIGURED, async ($, on) => {
+  // 00:00:20 of 1 December, local time.
+  const { clock, router } = host(on, {}, new Date(2026, 11, 1, 0, 0, 20).getTime())
+  router.setActionSequence(7)
+  await start($, clock)
+  router.answerSession(() => ({
+    status: 200,
+    body: {
+      protocol: 1,
+      // 30 seconds behind the client's clock, at 23:59:50 of 30 November.
+      now: new Date(2026, 10, 30, 23, 59, 50).toISOString(),
+      action_sequence: 8,
+      actions: [{
+        seq: 8,
+        at: new Date(2026, 10, 30, 23, 59, 40).toISOString(),
+        kind: 'bound_account_full',
+        window: 'five_hour',
+        state: 'ceiling',
+        reset_at: new Date(2026, 11, 1, 0, 30).toISOString(),
+      }],
+      pin: null,
+    },
+  }))
+  router.setActionSequence(8)
+  await prompt($, clock)
+  expect(router.logs).toEqual([{
+    text: 'the bound account reached the pool\'s ceiling on the 5-hour window, reset at 12-01 00:30',
+    to: 'transcript',
+  }])
 })

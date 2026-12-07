@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { SavedCursor } from '../types'
-import { readOf } from './session-rules'
+import { actionLine, readOf } from './session-rules'
 import { answerWithin, bearer, parsed, say } from './settings'
 import type { Settings } from './settings'
 
@@ -159,16 +159,24 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     }
     const body = readOf(response.text)
     if (body === undefined) return
-    const now = await $.clock.now()
+    const landed = await $.clock.now()
     own.readSequence = body.action_sequence
-    own.readAt = now
+    own.readAt = landed
     own.pinned = typeof body.pin === 'object' && body.pin !== null
+    // A clock time takes its day from the route's `now`, so each view of one read names the same day.
+    const now = Date.parse(body.now)
     // The route answers the actions oldest first.
-    const last = body.actions.at(-1)
-    if (last !== undefined && last.seq !== own.cursor) {
-      own.cursor = last.seq
-      persist()
+    for (const action of body.actions) {
+      own.cursor = action.seq
+      const text = needs.events ? actionLine(action, now) : undefined
+      if (text === undefined) continue
+      try {
+        say($, text)
+      } catch {
+        // A host that refuses the log call costs this one line, and the rest of the batch and the save go on.
+      }
     }
+    if (body.actions.length > 0) persist()
   } catch {
     // The client refuses a plugin's fetch inside the process when its policy check failed, and a host call can throw.
     // Such a read changes nothing, so the next acknowledgment that is due reads again.
