@@ -1,12 +1,14 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, Timer } from 'claude-code'
 import type { SavedCursor } from '../types'
-import { actionLine, readOf } from './session-rules'
+import { actionLine, factsOf, readOf } from './session-rules'
+import type { Mark, SessionFacts } from './session-rules'
 import { answerWithin, bearer, parsed, say } from './settings'
 import type { Settings } from './settings'
 
-// The read of the session route: the session it follows, the cursor and what the last read answered. Each read is the
-// answer to an acknowledgment that the reporting hands in, so the module runs no timer. It queues no report and makes
-// no state call: the reporting saves the cursor beside its own values, so each state call has one owner.
+// The read of the session route and the view of the session line: the session it follows, the cursor and what the last
+// read answered. Each read is the answer to an acknowledgment that the reporting hands in, so the module runs no timer
+// for a read. It queues no report and makes no state call: the reporting saves the cursor beside its own values, so
+// each state call has one owner.
 
 const SESSION_PATH = '/v0/companion/session'
 // The wait of the allowance route's GET: a router that accepts the connection and never answers would otherwise keep
@@ -15,6 +17,8 @@ const WAIT_MS = 3_000
 // The pace of a heartbeat's read, which keeps the route at about one read a minute in a turn and six an hour at rest.
 const BUSY_READ_MS = 60_000
 const REST_READ_MS = 600_000
+// The line counts in whole minutes, so a redraw every 30 seconds keeps it at most half a minute behind the clock.
+const TICK_MS = 30_000
 
 const NOT_PERMITTED = 'the router key may not read the session route (companion_not_permitted), so the mod draws no ' +
   'session line and writes no session event line'
@@ -45,7 +49,19 @@ type Following = {
   told: boolean
   /** The router refused the key for the route. */
   withheld: boolean
+  /**
+   * The facts of the last good read with a pin, the route's instant of that read and the route's clock less the
+   * client's at its landing.
+   */
+  kept: { facts: SessionFacts; at: number; offset: number } | undefined
+  /** Why the last report failed, until an acknowledgment. */
+  reportMark: Mark | undefined
+  /** Why the last read failed, until a good read. */
+  readMark: Mark | undefined
 }
+
+/** What the session line draws: the kept facts with their instant and offset, and the companion mark. */
+export type SessionView = { facts: SessionFacts; at: number; offset: number; mark: Mark | undefined }
 
 export type Acknowledged = {
   /** The acknowledgment's `action_sequence`, undefined where it carries none. */
@@ -58,6 +74,30 @@ export type Acknowledged = {
 
 let needs = { events: false, line: false }
 let following: Following | undefined
+let timer: Timer | undefined
+
+// The loader refuses a module that passes `$` to a kept callback or to a nested function, so the redraw and its timer
+// stand at the top level.
+function redraw($: EngineInterface): void {
+  try {
+    $.ui.invalidate('ui.render')
+  } catch {
+    // A session that draws no band, such as one of `claude -p`, may refuse the call, and a throw would end the round
+    // of the report pump that the call runs in.
+  }
+}
+
+/** Draws the line again, with the countdown's timer running while a view stands. */
+function changed($: EngineInterface): void {
+  if (!needs.line) return
+  if (sessionView() === undefined) {
+    timer?.cancel()
+    timer = undefined
+  } else {
+    timer ??= $.clock.every(TICK_MS, () => redraw($))
+  }
+  redraw($)
+}
 
 /** Takes the two options of the session line, which hold for the activation. */
 export function installSession(wanted: { events: boolean; line: boolean }): void {
@@ -78,7 +118,53 @@ export function followSession(sessionId: string, cursor: number | undefined): vo
     started: false,
     told: false,
     withheld: false,
+    kept: undefined,
+    reportMark: undefined,
+    readMark: undefined,
   }
+}
+
+/**
+ * Replaces the followed session with a fresh record of the same id and cursor. A read that is out then answers for a
+ * record that the module no longer follows, so nothing of the router before the reset reaches the line.
+ */
+export function resetSession($: EngineInterface): void {
+  const own = following
+  if (own === undefined) return
+  followSession(own.sessionId, own.cursor)
+  changed($)
+}
+
+/** Drops the followed session, so the line of an ended conversation leaves the band. */
+export function leaveSession($: EngineInterface): void {
+  following = undefined
+  changed($)
+}
+
+/** Raises the companion mark for a report that failed, until the next acknowledgment. */
+export function reportFailed($: EngineInterface, mark: Mark): void {
+  const own = following
+  if (own === undefined || own.reportMark === mark) return
+  own.reportMark = mark
+  changed($)
+}
+
+/**
+ * The view of the line, or undefined where no session is followed, where the router refused the key for the route or
+ * where no read with a pin is kept.
+ */
+export function sessionView(): SessionView | undefined {
+  const own = following
+  if (own === undefined || own.withheld || own.kept === undefined) return undefined
+  const { reportMark, readMark } = own
+  const mark = reportMark === 'refused' || readMark === 'refused' ? 'refused' : reportMark ?? readMark
+  return { ...own.kept, mark }
+}
+
+function readFailed($: EngineInterface, own: Following, mark: Mark): void {
+  if (following !== own || own.readMark === mark) return
+  own.readMark = mark
+  changed($)
 }
 
 /** The cursor to save under the session, undefined while the module holds none for it. */
@@ -100,7 +186,12 @@ export function mainTurnEnded(): void {
 export function sessionAcknowledged($: EngineInterface, config: Settings, ack: Acknowledged,
   persist: () => void): void {
   const own = following
-  if (own === undefined || own.withheld) return
+  if (own === undefined) return
+  if (own.reportMark !== undefined) {
+    own.reportMark = undefined
+    changed($)
+  }
+  if (own.withheld) return
   if (!(needs.events || needs.line)) {
     // The cursor follows the router while no read runs, so a later load that turns the event lines on writes no line
     // for an action of this span.
@@ -111,6 +202,12 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     return
   }
   if (ack.actionSequence === undefined) {
+    // A router rolled back during the session answers no sequence, and the kept read would count down figures that it
+    // no longer answers.
+    if (own.kept !== undefined) {
+      own.kept = undefined
+      changed($)
+    }
     if (own.told) return
     own.told = true
     say($, NO_SEQUENCE, { to: 'debug' })
@@ -150,7 +247,10 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     const url = `${config.url}${SESSION_PATH}?session_id=${encodeURIComponent(own.sessionId)}&after=${own.cursor}`
     const response = await answerWithin($, WAIT_MS, $.http.fetch(url, { headers: bearer(config.key) }),
       () => undefined)
-    if (response === undefined) return
+    if (response === undefined) {
+      readFailed($, own, 'silent')
+      return
+    }
     // A /clear or a /resume moves the host with no start, and a session that ended and was revived under its id is
     // followed anew with the saved cursor, so an answer for a session that the host or the module left would write its
     // lines into another conversation's transcript or beside the next read's. Another plugin's hook can hold the id
@@ -162,16 +262,27 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     if (response.status === 403 && parsed(response.text).code === 'companion_not_permitted') {
       // Each further read would write one more refused request into the router's log.
       own.withheld = true
+      changed($)
       say($, NOT_PERMITTED, { to: 'debug' })
       return
     }
     const body = readOf(response.text)
-    if (body === undefined) return
+    if (body === undefined) {
+      // An overloaded router, or a page from something in front of it, answers no refusal of the key.
+      const silent = response.ok || response.status === 429 || response.status >= 500
+      readFailed($, own, silent ? 'silent' : 'refused')
+      return
+    }
     own.readSequence = body.action_sequence
     own.readAt = landed
     own.pinned = typeof body.pin === 'object' && body.pin !== null
     // A clock time takes its day from the route's `now`, so each view of one read names the same day.
     const now = Date.parse(body.now)
+    // The line counts on the route's clock, so a client clock that is off moves no span.
+    const facts = factsOf(body)
+    own.kept = facts === undefined ? undefined : { facts, at: now, offset: now - landed }
+    own.readMark = undefined
+    changed($)
     // The route answers the actions oldest first.
     for (const action of body.actions) {
       own.cursor = action.seq
@@ -186,7 +297,8 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     if (body.actions.length > 0) persist()
   } catch {
     // The client refuses a plugin's fetch inside the process when its policy check failed, and a host call can throw.
-    // Such a read changes nothing, so the next acknowledgment that is due reads again.
+    // Such a read keeps the facts of the last good one, and the next acknowledgment that is due reads again.
+    readFailed($, own, 'silent')
   } finally {
     own.reading = false
     if (own.again && !own.withheld && following === own) {

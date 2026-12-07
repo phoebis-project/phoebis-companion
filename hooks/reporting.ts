@@ -55,7 +55,15 @@ import {
   samePark,
 } from './rules'
 import type { AgentRecord, Body, Cron, Park, Report } from './rules'
-import { followSession, mainTurnEnded, savedCursor, sessionAcknowledged } from './session'
+import {
+  followSession,
+  leaveSession,
+  mainTurnEnded,
+  reportFailed,
+  resetSession,
+  savedCursor,
+  sessionAcknowledged,
+} from './session'
 import type { Acknowledged } from './session'
 import {
   answerWithin,
@@ -1326,6 +1334,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     queue.reports = restore(queue.reports, report)
     // A facts report waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
     delay($, isFacts(report) ? queue.facts : queue.lifecycle, now)
+    reportFailed($, 'silent')
     return
   }
   if (answer !== undefined) {
@@ -1347,6 +1356,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     // The handler runs ahead of the line: a log call that throws would otherwise leave the allowance tool reading
     // under a key the router refused.
     onRefused(response.status, config)
+    reportFailed($, 'refused')
     say($, `a report was refused with status ${response.status}, so this process reports nothing until a ` +
       'start\'s check no longer refuses the key', { to: 'debug' })
     return
@@ -1358,6 +1368,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   // A log call that throws below would otherwise leave the owed mark on a report the router refused, and each later
   // registration would send the refused set again.
   settled(report)
+  reportFailed($, 'refused')
   // Any other answer names a report the router never takes, so the mod drops it rather than retrying. The router
   // keeps no trace of it, which leaves this line as the one sign of a body the mod built wrong.
   const code = answerOf(response.text).code
@@ -1483,9 +1494,11 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
         return
       }
       // A live holder's lease lapses unless it reports, and the router names it from then on, so the start waits
-      // under the backoff rather than ending the session.
+      // under the backoff rather than ending the session. No acknowledgment and no read arrive meanwhile, so the mark
+      // tells that the line's figures age.
       queue.reports = restore(queue.reports, report)
       delay($, queue.lifecycle, now)
+      reportFailed($, 'refused')
       if (record.conflicted !== true) {
         record.conflicted = true
         say($, `another instance reports session ${record.id}, so the start is retried once its lease lapses`)
@@ -1693,11 +1706,16 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   // One step with no await, so no report goes out under these settings ahead of the registration. Its acknowledgment
   // is what schedules the heartbeat, so the session registers again whatever ended the previous settings, and a
   // registered session's repeat is idempotent on the router.
-  if (settings !== undefined && (settings.url !== resolved.url || settings.key !== resolved.key)) {
+  const replaced = settings !== undefined && (settings.url !== resolved.url || settings.key !== resolved.key)
+  if (replaced) {
     // A set queued for the earlier router would reach this one ahead of the set its registration reads. Each dropped
     // set stays owed, so the registration's whole sends state the present sets.
     queue.reports = queue.reports.filter((queued) => !isFacts(queued))
   }
+  // The session route's refusal of the earlier key, the kept read and a read that is out belong to the settings before.
+  // A refused report clears the settings and keeps the record, so a start behind it, with nothing to compare, reads the
+  // session anew too.
+  if (replaced || settings === undefined) resetSession($)
   settings = resolved
   reregister()
   void pump($)
@@ -1870,6 +1888,8 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // No tick follows the end: the conversation that resumes or replaces this one registers at its first prompt or
     // start, and that registration's acknowledgment schedules the timer again.
     timer?.cancel()
+    // A /clear starts the next conversation with no start, so the ended one's line would stand above its prompt.
+    leaveSession($)
     const held = reporting()
     if (held !== undefined) {
       const { config, record } = held

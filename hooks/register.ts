@@ -1,7 +1,8 @@
 import type { Register } from 'claude-code'
 import { answerCall, errorAnswer, retireStarts, startCheck, TOOL_CALL } from './allowance'
 import { clearSettings, emptyQueue, installReporting, startReporting } from './reporting'
-import { installSession } from './session'
+import { installSession, resetSession } from './session'
+import { installSessionLine } from './session-line'
 import { errorText, optionsOf, redactSecrets, resolveSettings, say, urlProblem } from './settings'
 import type { Resolution, Settings } from './settings'
 
@@ -31,7 +32,9 @@ export const register: Register = (on, options) => {
   // An earlier start's settings would otherwise keep the lifecycle reporting, the next session registering and the
   // tool reading under a URL and key this start no longer resolves, a report queued under that key would go out under
   // a later start's, and an earlier start whose GET is still out would act on its answer once it lands. The heartbeat
-  // timer stays, its ticks doing nothing until a later start resolves settings.
+  // timer stays, its ticks doing nothing until a later start resolves settings. Each caller resets the session line
+  // behind this call, which takes no `$`: the reporting keeps its session record, so a later start under the same id
+  // follows the session anew in no other way, and the row of the configuration that ends leaves the band now.
   function deactivate(start: number): void {
     cleared = Math.max(cleared, start)
     current = undefined
@@ -50,6 +53,7 @@ export const register: Register = (on, options) => {
     }, config.facts, config.cacheWarming)
     // The reads of the session route answer the reports' acknowledgments, so they run only beside the reports.
     installSession({ events: config.sessionEvents, line: config.sessionLine })
+    if (config.sessionLine) installSessionLine(on)
   }
 
   on('tool.call', { tool: TOOL_CALL }, async ($) => {
@@ -106,6 +110,7 @@ export const register: Register = (on, options) => {
           ? `${MISSING[resolution.missing]} (${resolution.problem})`
           : MISSING[resolution.missing]
         deactivate(start)
+        resetSession($)
         tell(line)
         return next(e)
       }
@@ -117,7 +122,10 @@ export const register: Register = (on, options) => {
       // No await falls between setting current and startCheck's generation step, so the start that set current last
       // is the one whose check is not stale.
       current = resolution.settings
-      const outcome = await startCheck($, resolution.settings, sessionId, tell, () => deactivate(start))
+      const outcome = await startCheck($, resolution.settings, sessionId, tell, () => {
+        deactivate(start)
+        resetSession($)
+      })
       // A later start that set or cleared current during the check owns the configuration, and a refused key cleared
       // it inside the check, so this start leaves it.
       if (outcome === 'stale' || current !== resolution.settings) return next(e)
@@ -131,6 +139,7 @@ export const register: Register = (on, options) => {
       if (start === starts || (resolved !== undefined && current === resolved)) {
         const key = current?.key ?? ''
         deactivate(start)
+        resetSession($)
         const line = `the session start hook failed (${errorText(error)}), so this session reports nothing`
         say($, redactSecrets(line, key), { to: 'debug' })
       }
