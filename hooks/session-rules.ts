@@ -387,7 +387,9 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
         : {
           label: 'cause',
           value: words(bind.cause),
-          note: bind.cause === 'container' ? 'top level of the request' : `${blockType} in message ${bind.message_index}`,
+          note: bind.cause === 'container'
+            ? 'top level of the request'
+            : `${blockType} in message ${bind.message_index}`,
         },
     ]
     if (bind.since !== null) bindRows.push({ label: 'since', value: timeOf(bind.since, now) })

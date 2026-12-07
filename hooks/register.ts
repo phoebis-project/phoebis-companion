@@ -33,8 +33,8 @@ export const register: Register = (on, options) => {
   // tool reading under a URL and key this start no longer resolves, a report queued under that key would go out under
   // a later start's, and an earlier start whose GET is still out would act on its answer once it lands. The heartbeat
   // timer stays, its ticks doing nothing until a later start resolves settings. Each caller resets the session line
-  // behind this call, which takes no `$`: the reporting keeps its session record, so a later start under the same id
-  // follows the session anew in no other way, and the row of the configuration that ends leaves the band now.
+  // behind this call, which takes no `$`, so the row of the configuration that ends leaves the band now and the answer
+  // of a read that is out counts for nothing.
   function deactivate(start: number): void {
     cleared = Math.max(cleared, start)
     current = undefined

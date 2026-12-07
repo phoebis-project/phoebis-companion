@@ -15,8 +15,8 @@ const TOPICS: Record<Chip['key'], Topic> = {
   slow: 'all',
 }
 
-// A surface that gives no width sets no limit. Compared with a width that is no number, each row would read as too wide,
-// so the band would drop each mark and the cold chip, and the dialog would show its labels alone.
+// A surface that gives no width sets no limit. Compared with a width that is no number, each row would read as too
+// wide, so the band would drop each mark and the cold chip, and the dialog would show its labels alone.
 function columnsOf(bodyColumns: number): number {
   return Number.isFinite(bodyColumns) ? bodyColumns : Infinity
 }

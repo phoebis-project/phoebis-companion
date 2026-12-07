@@ -6,9 +6,9 @@ import { answerWithin, bearer, notPermitted, say } from './settings'
 import type { Settings } from './settings'
 
 // The read of the session route and the view of the session line: the session it follows, the cursor and what the last
-// read answered. Each read is the answer to an acknowledgment that the reporting hands in, so the module runs no timer
-// for a read. It queues no report and makes no state call: the reporting saves the cursor beside its own values, so
-// each state call has one owner.
+// read answered. A read starts at an acknowledgment that the reporting hands in or at the open of the dialog, so the
+// module runs no timer for a read. It queues no report and makes no state call: the reporting saves the cursor beside
+// its own values, so each state call has one owner.
 
 const SESSION_PATH = '/v0/companion/session'
 // The bound of a read: a router that accepts the connection and never answers would otherwise keep the read out for
