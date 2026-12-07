@@ -11,8 +11,10 @@ permissions](../router/companion-mod.md#the-keys-permissions)).
 
 [Install and settings](install.md) covers installing the mod, its settings and the variables they fall back to.
 [The start check](start-check.md) says what the mod asks the router at session start, and [The allowance
-tool](allowance-tool.md) what the model reads through the tool. [What the mod reports](reports.md) lists each report
-with the parks, the presence and the instance header, and [Development](development.md) says how to verify a checkout.
+tool](allowance-tool.md) what the model reads through the tool. [The session line](session-line.md) covers the line
+above the prompt, its dialog and the transcript lines of the router's actions. [What the mod reports](reports.md) lists
+each report with the parks, the presence, the action sequence and the instance header, and [Development](development.md)
+says how to verify a checkout.
 
 ## Where it runs
 
@@ -21,8 +23,11 @@ the Desktop app, the terminal and the VS Code extension's chat panel. It behaves
 key it reports, checks and answers the tool unless Claude Code refuses its fetch (see
 [Configure](install.md#configure)), and without them it writes its one transcript line and does nothing else. A `claude
 -p` run registers, reports its turns, its background commands and its subagents, and ends its session when it exits. The
-mod draws nothing beyond the toasts of the start check. Its messages are the transcript lines of
+mod draws the session line in the band above the prompt and the dialog behind its chips ([The session
+line](session-line.md)), and it raises the toasts of the start check. Its messages are the transcript lines of
 [Configure](install.md#configure) and [The start check](start-check.md), the conflict line and the takeover line of [The
-instance header](reports.md#the-instance-header), and the lines in Claude Code's debug log: a dropped report, a refused
-key, a report whose fetch threw, a start hook that threw, a tool registration the engine refused, the allowance
-permission the operator withheld, and the client process's identity read at load.
+instance header](reports.md#the-instance-header), the lines of the router's actions ([The transcript
+lines](session-line.md#the-transcript-lines)), and the lines in Claude Code's debug log: a dropped report, a refused
+key, a report whose fetch threw, a router whose acknowledgment carries no action sequence, a session route the key may
+not read, a start hook that threw, a tool registration the engine refused, the allowance permission the operator
+withheld, and the client process's identity read at load.

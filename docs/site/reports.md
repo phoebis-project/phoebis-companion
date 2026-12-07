@@ -169,6 +169,48 @@ again behind the agent's next acknowledged start. A clear the router has not ack
 session's does. A description or a name is cut at 256 bytes on a whole character, and a type over 256 bytes is left out.
 A workflow's agents and main report none.
 
+## The action sequence
+
+The router records each change of state that it makes for a session as an action, such as a bind that starts, a
+keepalive that stops or a pin that moves, and gives each action of a session a rising sequence number. Each
+acknowledgment of a report carries `action_sequence`, the number of the session's newest action, or 0 where the router
+holds none ([The companion protocol](../router/relay.md#the-companion-protocol)). With Session line or Session event
+lines on ([Configure](install.md#configure)), the mod reads the session route from it, `GET
+/v0/companion/session?session_id=<id>&after=<seq>` ([The companion routes](../router/relay.md#the-companion-routes)).
+The route answers what [the session line](session-line.md) shows and the actions above `after`, which is the mod's
+cursor: the number of the newest action that it took. The mod runs no timer for a read. A read is due at these six
+points:
+
+1. The first acknowledgment of a session that carries the action sequence.
+2. An acknowledgment whose action sequence differs from the one of the last read.
+3. The acknowledgment of the report that ends a turn of main.
+4. While main is busy, the acknowledgment of the first heartbeat that comes 60 seconds or more after the last read.
+5. While main is not busy, the acknowledgment of the first heartbeat that comes 10 minutes or more after the last read.
+6. The open of the session line's dialog, where the last read is more than 10 seconds old.
+
+The points 4 and 5 count heartbeats alone, so the acknowledgment of a presence report starts no read by its age. While
+main is busy and the last read answered no pin, the acknowledgment of each heartbeat starts a read whatever the age of
+the last one, so the line of a session's first request does not wait for the minute of point 4. A session whose main
+took no prompt and ended no turn yet counts as not busy for both points, although the router holds main as busy from the
+registration. With Session line off and Session event lines on, the mod reads at the points 1 and 2 alone, and with both
+off it reads at none.
+
+One read is out at a time, and it waits up to three seconds for its answer. A point that falls due meanwhile starts one
+more read behind it, so a burst of reports can cost one read more than the sequence asks for. A read that fails keeps
+what the last good read answered and raises the companion mark of the session line ([The
+line](session-line.md#the-line)), and the next acknowledgment at which a read is due tries again. An answer that lands
+after a `/clear` or a `/resume` replaced the session is dropped.
+
+A router whose acknowledgments carry no `action_sequence` serves no session route. The mod then sends no read, draws no
+session line and writes no line of an action, and it says so in Claude Code's debug log, once for the session. Where the
+session route refuses the key with a `403` and the code `companion_not_permitted`, the mod sends no further read for the
+session and writes one debug line as well ([When no line shows](session-line.md#when-no-line-shows)).
+
+The protocol grows by added members under its number 1. The mod passes over a member that it does not know, in an
+acknowledgment and in the body of a route, and an action of a kind that it does not know moves the cursor and writes no
+line. The router refuses a report with a member that it does not know, so the cursor travels in the query of the read
+and in no report. The protocol number rises only when a member leaves or changes its meaning.
+
 ## The instance header
 
 At session start the mod fences the process: it mints one v4 uuid, the instance id, and writes one

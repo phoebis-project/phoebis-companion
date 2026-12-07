@@ -22,6 +22,15 @@ release's tag holds it, since the tag stays published.
   reported as parked, where it was reported as released.
 - A background command that a subagent or a teammate starts while the reports are off no longer parks the main agent
   once they are on again.
+- A session shows a session line above the prompt: the state of its prompt cache with the time until the cache goes
+  cold, its runway, and a mark while a slow-down, a hold or a failure of the companion's requests to the router is in
+  force. A press on a chip of the line opens a dialog with the runway on the own account and after a move, the bind with
+  its cause, the keepalive's plan and the pin. The line needs a router that answers the session route ([The session
+  line](session-line.md)).
+- The transcript gets one line for each action that the router records for the session: a bind that started or ended, a
+  bound account that reached its ceiling, a hold that ended, a keepalive that stopped and a pin that moved.
+- Two settings, Session line and Session event lines, switch the line with its dialog and the transcript lines. Both are
+  on by default and need Session reports on.
 - The allowance tool's answer holds a `bind` on each pin where the router answers one, and the tool's description says
   what a bind means for a plan: a pin under a bind of the class `hold` stays on its account, and a move of a pin under a
   bind of the class `release` costs the conversation its web search or advisor results.

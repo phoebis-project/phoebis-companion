@@ -38,6 +38,8 @@ one:
 | Agent reports (`report_agents`): whether each subagent's description, type and name are reported | off | none |
 | Project reports (`report_project`): whether the project directory, the repository and the branch are reported | off | none |
 | Session title reports (`report_title`): whether the session's custom title is reported | off | none |
+| Session event lines (`session_events`): whether the transcript gets a line for each action of the router on the session | on | none |
+| Session line (`session_line`): whether the session's cache and runway show above the prompt, with a dialog | on | none |
 
 An empty or blank value counts as unset. The three variables rank as Claude Code ranks them when it picks its own
 credential, so the key the mod reports under is the key the client sends. When Claude Code already reaches the router
@@ -98,3 +100,7 @@ nobody starts again, or that starts again with Session reports off, keeps its ag
 until the router's retention has passed ([`stats.retention_days`](../router/installation.md#stats), 365 days by
 default). Each of these options works on every client the mod loads on, and where a client lacks what a fact is read
 from, the mod leaves that fact out and reports the rest.
+
+Session line switches the line above the prompt with its dialog and Session event lines the transcript lines of the
+router's actions ([The session line](session-line.md)), and both need Session reports on, since the mod learns of a
+change from the acknowledgment of a report.
