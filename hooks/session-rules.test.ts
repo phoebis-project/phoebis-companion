@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-import { actionLine, clockTime, span } from './session-rules'
-import type { Action } from './session-rules'
+import { actionLine, chipsOf, clockTime, factsOf, fit, readOf, span } from './session-rules'
+import type { Action, Chip, SessionFacts, SessionRead } from './session-rules'
+import { BOUND_SESSION, SAMPLE_SESSION } from './testing'
 
 // A clock time reads local time, so each instant is built from local parts of a day in November or December 2026.
 function local(month: number, day: number, hour: number, minute: number): number {
@@ -117,4 +118,78 @@ test('a moved pin names its rule, and the dropped thinking only where tokens wer
   expect(actionLine({ ...moved, dropped_thinking_tokens: null }, NOW)).toBe(rewrote)
   expect(actionLine({ ...moved, rule: 'some_new_rule' }, NOW)).toBe('the pin moved to account a81d0c2f (some new ' +
     'rule): the move rewrote the cache and dropped the earlier thinking')
+})
+
+// The route's instant of a read of each sample body.
+const READ = Date.parse(SAMPLE_SESSION.now)
+
+// The facts pass the decoder that reads the route's text, so a member under another name than the route's shows.
+function factsFrom(body: object): SessionFacts {
+  return factsOf(readOf(JSON.stringify(body)) as SessionRead) as SessionFacts
+}
+
+function line(chips: Chip[]): string {
+  return chips.map((chip) => chip.sep + chip.text).join('')
+}
+
+// The count of the marks that left reads by its text, so a case sees the count beside the chips.
+function keys(chips: Chip[]): string[] {
+  return chips.map((chip) => (chip.key === 'more' ? chip.text : chip.key))
+}
+
+function runway(chips: Chip[]): Chip | undefined {
+  return chips.find((chip) => chip.key === 'runway')
+}
+
+test('a bound pin with a slow-down reads as its line, with its runway painted', () => {
+  const bound = chipsOf(factsFrom(BOUND_SESSION), READ, READ, undefined)
+  expect(line(bound)).toBe('cache warm, cold in 3 h 41 min · runway 48 min · slow-down')
+  // 48 minutes alone take no paint, so the color is the line's one sign of the bind.
+  expect(runway(bound)?.color).toBe('warning')
+  expect(runway(chipsOf(factsFrom(SAMPLE_SESSION), READ, READ, undefined))?.color).toBeUndefined()
+})
+
+test('a cold instant behind the clock turns the cache chip cold', () => {
+  // The sample's cache goes cold at 17:48, and the route still answers its state as warm.
+  const facts = factsFrom(SAMPLE_SESSION)
+  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:47:00Z'), undefined)))
+    .toStartWith('cache warm, cold in 1 min · ')
+  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:49:00Z'), undefined)))
+    .toStartWith('cache cold for 1 min · ')
+})
+
+test('the runway counts down from the read and takes its paint by what is left', () => {
+  const facts = factsFrom({ ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, session_minutes: 31 } })
+  const at = (now: string): Chip | undefined => runway(chipsOf(facts, READ, Date.parse(now), undefined))
+  expect(at('2026-11-30T14:07:00Z')).toEqual({ key: 'runway', text: 'runway 31 min', sep: ' · ' })
+  expect(at('2026-11-30T14:08:00Z')).toEqual({ key: 'runway', text: 'runway 30 min', sep: ' · ' })
+  expect(at('2026-11-30T14:09:00Z')).toEqual({ key: 'runway', text: 'runway 29 min', sep: ' · ', color: 'warning' })
+  expect(at('2026-11-30T14:38:00Z')).toEqual({ key: 'runway', text: 'runway none', sep: ' · ', color: 'error' })
+})
+
+test('an unbounded runway reads unbounded', () => {
+  const facts = factsFrom({ ...SAMPLE_SESSION, runway: { ...SAMPLE_SESSION.runway, session_minutes: null } })
+  expect(runway(chipsOf(facts, READ, Date.parse('2026-11-30T14:17:00Z'), undefined)))
+    .toEqual({ key: 'runway', text: 'runway unbounded', sep: ' · ' })
+})
+
+test('a hold past its until shows no hold chip', () => {
+  const held = { ...SAMPLE_SESSION.pin, hold: { reason: 'reset', until: '2026-11-30T14:07:01Z' } }
+  const facts = factsFrom({ ...SAMPLE_SESSION, pin: held })
+  expect(keys(chipsOf(facts, READ, Date.parse('2026-11-30T14:07:00Z'), undefined)))
+    .toEqual(['cache', 'cold', 'runway', 'hold'])
+  expect(keys(chipsOf(facts, READ, Date.parse('2026-11-30T14:07:02Z'), undefined))).toEqual(['cache', 'cold', 'runway'])
+})
+
+test('a narrow band loses the hold, the slow-down, the companion mark and then the cold chip', () => {
+  const held = { ...BOUND_SESSION.pin, hold: { reason: 'reset', until: '2026-11-30T14:08:00Z' } }
+  const chips = chipsOf(factsFrom({ ...BOUND_SESSION, pin: held }), READ, READ, 'silent')
+  // With their separators the cache chip takes 10 columns, the cold chip 20, the runway 16, the mark 39, the hold 19
+  // and the slow-down 12, so the full row takes 116. A count takes 5. Each later width is one column short of the row
+  // that the width before it leaves.
+  expect(keys(fit(chips, 116))).toEqual(['cache', 'cold', 'runway', 'companion', 'hold', 'slow'])
+  expect(keys(fit(chips, 115))).toEqual(['cache', 'cold', 'runway', 'companion', 'slow', '+1'])
+  expect(keys(fit(chips, 101))).toEqual(['cache', 'cold', 'runway', 'companion', '+2'])
+  expect(keys(fit(chips, 89))).toEqual(['cache', 'cold', 'runway', '+3'])
+  expect(keys(fit(chips, 10))).toEqual(['cache', 'runway', '+3'])
 })

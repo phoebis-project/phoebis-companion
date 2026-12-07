@@ -320,6 +320,101 @@ export const SAMPLE_ALLOWANCE = {
   }],
 }
 
+/** The session route's answer for a live pin that can move, with one action behind the cursor. */
+export const SAMPLE_SESSION = {
+  protocol: 1,
+  now: '2026-11-30T14:07:00Z',
+  action_sequence: 1796047560000,
+  pin: {
+    state: 'live',
+    agent: 'main',
+    model: 'claude-fable-5-2',
+    account: '3fa94c1e',
+    funding: 'plan',
+    tier: 'default_claude_max_20x',
+    placed_at: '2026-11-30T13:02:00Z',
+    last_used_at: '2026-11-30T14:06:10Z',
+    slow_down: null,
+    hold: null,
+    agents: 5,
+    agents_elsewhere: 2,
+  },
+  cache: {
+    state: 'warm',
+    warm_until: '2026-11-30T15:06:10Z',
+    cold_at: '2026-11-30T17:48:00Z',
+    next_probe_at: '2026-11-30T14:58:00Z',
+    last_probe_at: null,
+    final_probe_at: '2026-11-30T16:48:00Z',
+    stop: { reason: 'idle_limit', limit_seconds: 12600, break_even: false },
+  },
+  runway: {
+    session_minutes: 380,
+    cut_by_bind: false,
+    own: { minutes: 95, window: 'five_hour', utilization: 0.62, ceiling: 0.9, reset_at: '2026-11-30T18:40:00Z' },
+    best_move_minutes: 380,
+    moves: [
+      { account: '5be07a93', minutes: 130 },
+      { account: 'a81d0c2f', minutes: 380 },
+      { account: 'c40e61d8', minutes: 0 },
+    ],
+  },
+  bind: null,
+  last_request: { at: '2026-11-30T14:06:10Z', cache_read_share: 0.97 },
+  actions: [{ seq: 1796047560000, at: '2026-11-30T14:06:00Z', kind: 'bind_ended', class: 'hold', cause: 'container' }],
+}
+
+/** `SAMPLE_SESSION` for a pin under a bind of the hold class, with a slow-down in force. */
+export const BOUND_SESSION = {
+  ...SAMPLE_SESSION,
+  pin: { ...SAMPLE_SESSION.pin, slow_down: { factor: 0.5, speed: 0.62 }, hold: null },
+  runway: {
+    session_minutes: 48,
+    cut_by_bind: true,
+    own: { minutes: 48, window: 'five_hour', utilization: 0.74, ceiling: 0.9, reset_at: '2026-11-30T18:40:00Z' },
+    best_move_minutes: 330,
+    moves: [
+      { account: '5be07a93', minutes: 110 },
+      { account: 'a81d0c2f', minutes: 330 },
+      { account: 'c40e61d8', minutes: 0 },
+    ],
+  },
+  bind: {
+    class: 'hold',
+    cause: 'container',
+    block_type: null,
+    message_index: null,
+    since: '2026-11-30T14:05:00Z',
+    request_id: 'req_phoebis_5c1f0a9e37d24b6c8e1a2f3b4c5d6e7f',
+  },
+}
+
+/**
+ * `SAMPLE_SESSION` for the record of a lapsed pin, read a day after its cache went cold. The route answers no last
+ * request for a lapsed pin.
+ */
+export const LAPSED_SESSION = {
+  ...SAMPLE_SESSION,
+  pin: {
+    ...SAMPLE_SESSION.pin,
+    state: 'lapsed',
+    placed_at: null,
+    last_used_at: '2026-11-29T11:07:00Z',
+    slow_down: null,
+    hold: null,
+  },
+  cache: {
+    state: 'cold',
+    warm_until: '2026-11-29T12:07:00Z',
+    cold_at: '2026-11-29T12:07:00Z',
+    next_probe_at: null,
+    last_probe_at: '2026-11-29T11:07:00Z',
+    final_probe_at: null,
+    stop: { reason: 'idle_limit', limit_seconds: 12600, break_even: false },
+  },
+  last_request: null,
+}
+
 function response(reply: { status: number; body?: unknown }): HttpResponse {
   const { status, body } = reply
   return {

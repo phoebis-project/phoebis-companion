@@ -5,14 +5,53 @@ import { parsed } from './settings'
 /** An action of the session route, with the members of its kind as the route answers them. */
 export type Action = { seq: number; at: string; kind: string } & Record<string, unknown>
 
-/** The members of the session route's body that the mod reads. */
-export type SessionRead = { now: string; action_sequence: number; actions: Action[]; pin: object | null }
+/** The bind of a pin: what keeps it on its account, or what a move to another account drops. */
+export type Bind = { class: string; cause: string | null; block_type: string | null; message_index: number | null;
+  since: string | null; request_id: string | null }
+
+/** The members of a read with a pin that the line and the dialog show. */
+export type SessionFacts = {
+  pin: { state: string; account: string; funding: string; tier: string; placed_at: string | null;
+    slow_down: { factor: number } | null; hold: { until: string } | null; agents: number; agents_elsewhere: number }
+  cache: { cold_at: string; next_probe_at: string | null; last_probe_at: string | null;
+    final_probe_at: string | null; stop: { reason: string; limit_seconds: number | null; break_even: boolean } | null }
+  runway: { session_minutes: number | null; cut_by_bind: boolean;
+    own: { minutes: number | null; window: string | null; utilization: number | null; ceiling: number | null;
+      reset_at: string | null } | null
+    best_move_minutes: number | null; moves: { account: string; minutes: number | null }[] }
+  bind: Bind | null
+  last_request: { cache_read_share: number } | null
+}
+
+/** The members of the session route's body that the mod reads. Each member of the facts is null without a pin. */
+export type SessionRead = { now: string; action_sequence: number; actions: Action[] } &
+  { [Member in keyof SessionFacts]: SessionFacts[Member] | null }
+
+/** Why the companion's last report or read failed: no answer, or an answer that refused it. */
+export type Mark = 'refused' | 'silent'
+
+/** One chip of the line, drawn behind its separator. */
+export type Chip = {
+  key: 'cache' | 'cold' | 'companion' | 'hold' | 'more' | 'runway' | 'slow'
+  text: string
+  sep: '' | ', ' | ' · '
+  color?: 'error' | 'success' | 'warning'
+  dim?: true
+}
 
 const MINUTE_MS = 60_000
 
 const CAUSES: Record<string, string> = {
   container: 'its requests carry a container',
   file: 'a block names an uploaded file',
+}
+
+// The chips that leave a narrow band, in turn. The cache chip and the runway chip stay at each width.
+const LEAVING: Chip['key'][] = ['hold', 'slow', 'companion', 'cold']
+
+const MARKS: Record<Mark, string> = {
+  refused: 'companion: refused by the router',
+  silent: 'companion: no answer from the router',
 }
 
 const RESULTS: Record<string, string> = {
@@ -39,6 +78,14 @@ export function readOf(text: string): SessionRead | undefined {
   const body = parsed(text)
   if (body.protocol !== 1 || typeof body.action_sequence !== 'number' || !Array.isArray(body.actions)) return undefined
   return body as SessionRead
+}
+
+/** The facts of a read, or undefined for a read without a pin. */
+export function factsOf(read: SessionRead): SessionFacts | undefined {
+  const { pin, cache, runway, bind, last_request } = read
+  if (pin === null) return undefined
+  // The route answers a cache and a runway with each pin.
+  return { pin, cache: cache as SessionFacts['cache'], runway: runway as SessionFacts['runway'], bind, last_request }
 }
 
 /** A length of time in its two largest units, rounded to the minute. */
@@ -169,4 +216,58 @@ export function actionLine(action: Action, now: number): string | undefined {
       // `hold_started` shows as the line's mark, and a kind that the mod does not know moves the cursor alone.
       return undefined
   }
+}
+
+function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
+  const chip: Chip = { key: 'runway', text: 'runway unbounded', sep: ' · ' }
+  if (runway.session_minutes === null) return chip
+  const left = runway.session_minutes * MINUTE_MS - elapsed
+  if (left <= 0) return { ...chip, text: 'runway none', color: 'error' }
+  const text = `runway ${span(left)}`
+  // The paint reads the minutes that the chip shows, so `30 min` takes none and `29 min` takes the warning color.
+  const short = Math.round(left / MINUTE_MS) < 30
+  return short || runway.cut_by_bind ? { ...chip, text, color: 'warning' } : { ...chip, text }
+}
+
+/** The chips of the line. `at` is the route's instant of the read and `now` the corrected clock, both in ms. */
+export function chipsOf(facts: SessionFacts, at: number, now: number, mark: Mark | undefined): Chip[] {
+  // The chips decide by the corrected clock, since the route's `state` of the cache stays until the next read.
+  const coldAt = Date.parse(facts.cache.cold_at)
+  const chips: Chip[] = coldAt > now
+    ? [
+      { key: 'cache', text: 'cache warm', sep: '', color: 'success' },
+      { key: 'cold', text: `cold in ${span(coldAt - now)}`, sep: ', ' },
+    ]
+    : [{ key: 'cache', text: `cache cold for ${span(now - coldAt)}`, sep: '', color: 'warning' }]
+  chips.push(runwayChip(facts.runway, now - at))
+  if (mark !== undefined) chips.push({ key: 'companion', text: MARKS[mark], sep: ' · ', color: 'error' })
+  // The router records no end of a hold whose request the client abandoned, so the chip leaves at its `until`.
+  const until = facts.pin.hold === null ? undefined : Date.parse(facts.pin.hold.until)
+  if (until !== undefined && until > now) {
+    chips.push({ key: 'hold', text: `held until ${clockTime(until, now)}`, sep: ' · ', color: 'warning' })
+  }
+  if (facts.pin.slow_down !== null) chips.push({ key: 'slow', text: 'slow-down', sep: ' · ', color: 'warning' })
+  return chips
+}
+
+function width(chips: Chip[]): number {
+  return chips.reduce((sum, chip) => sum + chip.sep.length + chip.text.length, 0)
+}
+
+function counted(chips: Chip[], left: number): Chip[] {
+  return left === 0 ? chips : [...chips, { key: 'more', text: `+${left}`, sep: ' · ', dim: true }]
+}
+
+/** The chips that fit `columns`, with a count of the marks that left. */
+export function fit(chips: Chip[], columns: number): Chip[] {
+  let kept = chips
+  let left = 0
+  for (const key of LEAVING) {
+    if (width(counted(kept, left)) <= columns) break
+    const rest = kept.filter((chip) => chip.key !== key)
+    // The cold chip is no mark, so the count leaves it out.
+    if (rest.length < kept.length && key !== 'cold') left += 1
+    kept = rest
+  }
+  return counted(kept, left)
 }
