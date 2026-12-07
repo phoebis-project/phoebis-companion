@@ -164,7 +164,7 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     // Such a read changes nothing, so the next acknowledgment that is due reads again.
   } finally {
     own.reading = false
-    if (own.again && following === own) {
+    if (own.again && !own.withheld && following === own) {
       own.again = false
       void read($, config, own, persist)
     }

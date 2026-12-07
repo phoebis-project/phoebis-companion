@@ -119,6 +119,24 @@ test('a key without the permission gets one read and one debug line', CONFIGURED
   expect(router.logs.map((line) => line.to)).toEqual(['debug'])
 })
 
+test('a refusal that lands while another read falls due starts no read behind it', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  const refused: Reply = { status: 403, body: { code: 'companion_not_permitted' } }
+  let land = (): void => undefined
+  router.answerSession(() => new Promise<Reply>((resolve) => {
+    land = () => resolve(refused)
+  }))
+  router.answerSession(() => refused)
+  router.setActionSequence(7)
+  await start($, clock)
+  router.setActionSequence(8)
+  await prompt($, clock)
+  land()
+  await clock.settle()
+  expect(afters(router)).toEqual(['7'])
+  expect(router.logs.map((line) => line.to)).toEqual(['debug'])
+})
+
 test('a 200 that is no session body counts as no read', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   // Something in front of the router answers its own page.
