@@ -53,6 +53,14 @@ async function complete($: Engine, clock: MockClock): Promise<void> {
   await clock.settle()
 }
 
+async function step($: Engine, clock: MockClock): Promise<void> {
+  const stream = $.turn.step({ turnId: 'turn-1', index: 0, model: 'claude-haiku-4-5', messageCount: 1 })
+  for await (const _chunk of stream) {
+    // Read to the end, as the engine reads a step.
+  }
+  await clock.settle()
+}
+
 // The test's `$` declares no `prompt.edit`, but the kit raises it as the engine does.
 async function edit($: Engine, clock: MockClock): Promise<void> {
   const prompt = ($ as unknown as { prompt: { edit: (e: unknown) => Promise<unknown> } }).prompt
@@ -234,6 +242,22 @@ test('a session that waits for its first prompt counts as idle for the heartbeat
     await start($, clock)
     await clock.advance(75_000)
     expect(afters(router)).toEqual(['7'])
+  })
+
+test('a session whose turns start with no prompt reads at the busy pace once its first turn ended', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    router.setSession({ pin: PIN })
+    // A turn that a cron fire or a notification starts sends no prompt report, so the session leaves its wait for a
+    // first prompt at the end of such a turn alone.
+    await start($, clock)
+    await step($, clock)
+    await complete($, clock)
+    await step($, clock)
+    // The heartbeat at 75 seconds is the first that comes 60 seconds after the read at the turn's end.
+    await clock.advance(75_000)
+    expect(afters(router)).toHaveLength(3)
   })
 
 test('while the main agent rests, the first heartbeat 10 minutes after the last read starts a read', CONFIGURED,
