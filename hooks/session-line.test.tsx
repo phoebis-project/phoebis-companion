@@ -200,6 +200,14 @@ test('a narrow band gets the row that fits it', CONFIGURED, async ($, on) => {
   expect(texts).not.toContain('slow-down')
 })
 
+test('a band that the surface gives no width keeps each chip', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.setSession({ ...BOUND_SESSION, action_sequence: 7, actions: [] })
+  await start($, clock)
+  expect(await shown(await mount($, { bodyColumns: undefined }))).toEqual(
+    expect.arrayContaining(['cache warm', 'cold in 3 h 41 min', 'runway 48 min', 'slow-down']))
+})
+
 test('the end of the session takes the row away', CONFIGURED, async ($, on) => {
   const { clock } = host(on)
   await start($, clock)

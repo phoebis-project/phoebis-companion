@@ -15,6 +15,12 @@ const TOPICS: Record<Chip['key'], Topic> = {
   slow: 'all',
 }
 
+// A surface that gives no width sets no limit. Compared with a width that is no number, each row would read as too wide,
+// so the band would drop each mark and the cold chip, and the dialog would show its labels alone.
+function columnsOf(bodyColumns: number): number {
+  return Number.isFinite(bodyColumns) ? bodyColumns : Infinity
+}
+
 // A press hands `$` to this function, and the loader takes `$` only for a function at the top of its file.
 async function open($: EngineInterface, topic: Topic): Promise<void> {
   const now = await $.clock.now()
@@ -37,7 +43,7 @@ export function installSessionLine(on: On): void {
     const view = sessionView()
     if (e.props.hasSurvey || view === undefined) return next(e)
     const now = (await $.clock.now()) + view.offset
-    const chips = fit(chipsOf(view.facts, view.at, now, view.mark), e.props.bodyColumns)
+    const chips = fit(chipsOf(view.facts, view.at, now, view.mark), columnsOf(e.props.bodyColumns))
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
       <Box>
@@ -72,7 +78,7 @@ export function installSessionLine(on: On): void {
             case 'title':
               return <Text bold>{line.text}</Text>
             case 'row': {
-              const cells = cellsOf(line.row, e.props.bodyColumns)
+              const cells = cellsOf(line.row, columnsOf(e.props.bodyColumns))
               return (
                 <Box>
                   <Text dimColor>{cells.label}</Text>
