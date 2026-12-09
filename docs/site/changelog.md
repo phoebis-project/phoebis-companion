@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.0
 
 - An agent whose next turn starts while the client's agent list still answers the end of its last turn stays reported as
   busy, where the late answer reported it at rest or as released.
