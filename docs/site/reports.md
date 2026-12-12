@@ -189,8 +189,8 @@ points:
 6. The open of the session line's dialog, where the last read is more than 10 seconds old.
 
 The points 4 and 5 count heartbeats alone, so the acknowledgment of a presence report starts no read by its age. While
-main is busy and the last read answered no pin, the acknowledgment of each heartbeat starts a read whatever the age of
-the last one, so the line of a session's first request does not wait for the minute of point 4. A session whose main
+main is busy and the mod keeps no read with a pin, the acknowledgment of each heartbeat starts a read whatever the age
+of the last one, so the line of a session's first request does not wait for the minute of point 4. A session whose main
 took no prompt, ran no step of its own and ended no turn yet counts as not busy for both points, although the router
 holds main as busy from the registration. With Session line off and Session event lines on, the mod reads at the points
 1 and 2 alone, and with both off it reads at none.
