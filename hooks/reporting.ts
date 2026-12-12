@@ -734,10 +734,10 @@ function spawned(clientId: string, agentId: string, parentId: string): void {
     announce(agentId)
   } else {
     // A step of the run's own loop, a list read that moved its address, a call that another plugin raised, a
-    // registration's answer or a list read that named it at work under a run adopted at rest gave the run its record
-    // before its spawn answered. The first two also gave it its start, the third adopted it at rest, the fourth adopted
-    // a run that the router held, busy or at rest as the client's list read it, and the fifth adopted it with its
-    // start.
+    // registration's answer or a list read that named it at work under a run that the read adopted gave the run its
+    // record before its spawn answered. The first two also gave it its start, the third adopted it at rest, the fourth
+    // adopted a run that the router held, busy or at rest as the client's list read it, and the fifth adopted it with
+    // its start.
     agent.parent = parentId
   }
   const parent = model.agents.get(parentId)
