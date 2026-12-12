@@ -2734,6 +2734,85 @@ test('a child spawn that lands behind the start that turns the reports on leaves
     ])
   })
 
+// Behind `restingParent`: the router refuses the next prompt's report, which turns the reports off. The teammate is
+// started again under its name while they are off, so its spawn answer gives it nothing, and the new run spawns a
+// teammate of its own whose answer the client holds for a second. A start turns the reports on again while the child's
+// spawn is out, so the child's answer files it under main, and the child then starts a background command. A
+// heartbeat's read is the first that names the new run, at work while its child works.
+async function respawnedAtWork($: Engine, clock: MockClock, router: FakeRouter): Promise<void> {
+  router.answer(() => ({ status: 401 }))
+  await submit($, clock, 'composer')
+  router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+  await spawn($, clock, 'agent-1')
+  router.answerSpawn(async () => {
+    await clock.sleep(1000)
+    return { agentId: SECOND, teammateId: SECOND_ADDRESS }
+  })
+  const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore', parentAgentId: RESPAWNED } as
+    Parameters<Engine['agent']['spawn']>[0])
+  await clock.settle()
+  await start($, clock)
+  await clock.advance(1000)
+  await spawning
+  await clock.settle()
+  await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+  router.setAgents([
+    { id: 'agent-1', status: 'idle' },
+    { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+    { id: RESPAWNED, teammateId: ADDRESS, status: 'running', parentId: 'agent-1' },
+    { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+  ])
+  await clock.advance(25000)
+}
+
+test('a child spawn that lands behind the start that turns the reports on leaves its parent run adopted at work ' +
+  'parked on it', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    await respawnedAtWork($, clock, router)
+    // The read leaves the new run busy, with the child moved under it and in its open set.
+    expect(router.values.get('model')).toMatchObject({
+      agents: expect.arrayContaining([
+        expect.objectContaining({ id: ADDRESS, state: 'busy', open: [{ id: SECOND_ADDRESS, kind: 'subagent' }] }),
+        expect.objectContaining({ id: SECOND_ADDRESS, parent: ADDRESS }),
+      ]),
+    })
+    // The new run ends its turn while its child works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, RESPAWNED)
+    expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
+test('a child spawn that lands behind the start that turns the reports on leaves its parent run adopted at work ' +
+  'parked on it where the earlier run under the name was released', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The earlier run ends while the reports are on, so it and its resting parent, which held nothing else open, are
+    // released.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+    ])
+    await complete($, clock, TEAMMATE)
+    await respawnedAtWork($, clock, router)
+    // The new run ends its turn while its child works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'idle', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, RESPAWNED)
+    expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
 test('a child that moves under a run adopted at rest keeps a resting main parked where the run\'s parent holds no ' +
   'record', CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)

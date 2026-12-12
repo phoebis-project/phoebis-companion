@@ -11,6 +11,9 @@ release's tag holds it, since the tag stays published.
 - In the first turn that the companion follows behind a start or a reload of the plugin, when no prompt opens that
   turn, the session line reads about once a minute from the main agent's first step, where it read every 10 minutes to
   the end of that turn.
+- With agent teams, a teammate that is started again under its name while the reports are off, and that works when they
+  are on again, is reported as parked at the end of its turn while a teammate of its own works, where it was reported as
+  released.
 
 ## 0.2.0
 

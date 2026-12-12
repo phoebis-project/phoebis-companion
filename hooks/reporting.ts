@@ -469,6 +469,7 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   for (const id of byId.keys()) model.spawnedHolders.delete(id)
   if (!rows.some((row) => row.teammateId !== undefined)) return heldBack
   const resting: AgentRecord[] = []
+  const working: AgentRecord[] = []
   for (const row of parentsFirst(rows, (row) => row)) {
     const address = row.teammateId
     if (address === undefined) continue
@@ -485,7 +486,8 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       heldBack.add(row.id)
       continue
     }
-    if (row.status === 'idle' && rows.some((child) => child.parentId === row.id && LIVE.has(child.status))) {
+    const hasLiveChild = rows.some((child) => child.parentId === row.id && LIVE.has(child.status))
+    if (row.status === 'idle' && hasLiveChild) {
       // A run at rest whose child the same read lists as live can have that child open. It takes its record at rest in
       // this step, as a registration adopts such a pair, so the record of a child at work finds its parent and the
       // parent stays parked.
@@ -493,23 +495,28 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       resting.push(adopt(address, row, 'idle'))
       continue
     }
-    if (row.status === 'idle' || !model.agents.has(address)) {
+    if (row.status === 'idle' || (!model.agents.has(address) && !hasLiveChild)) {
       // A run at rest with nothing open holds no record, so no parent keeps an entry for it, and a move with no record
-      // releases nothing.
+      // releases nothing. A run at work with a listed live child goes on to take its record, so the pass below can move
+      // that child under it.
       giveAddress(address, row.id, undefined, arrived)
       continue
     }
     // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
-    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record.
+    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record. A run at
+    // work with a listed live child and no record under the address takes its record here too, with no earlier record
+    // to release.
     giveAddress(address, row.id, parentOf(row), arrived)
-    adopt(address, row, 'busy')
+    working.push(adopt(address, row, 'busy'))
   }
-  // A child at work that the read names under a run adopted at rest has no record where the read named it first or it
-  // has no address, so it is adopted here, as a moved run at work is. A child whose own event made its record while the
-  // run held no address names main or the run's client id as its parent, so it moves under the run with what it holds
-  // open. The parent that it named keeps its entry until the child's release, so a main at rest stays parked where no
-  // record joins it to the run. Either way the run rests parked on it.
-  for (const agent of resting) {
+  // A child at work that the read names under a run adopted in this step, at rest or at work, has no record where the
+  // read named it first or it has no address, so it is adopted here, as a moved run at work is. A child whose own event
+  // made its record while the run held no address names main or the run's client id as its parent, so it moves under
+  // the run with what it holds open. The parent that it named keeps its entry until the child's release, so a main at
+  // rest stays parked where no record joins it to the run. Either way the child joins the run's open set, which `rest`
+  // reads at the run's turn end, so the run parks on it: a run at rest reaches that end in this step, and a run at work
+  // at the end of the turn that it runs.
+  for (const agent of [...resting, ...working]) {
     const rowId = model.addresses.get(agent.id)
     for (const child of rows) {
       if (child.parentId !== rowId || !LIVE.has(child.status)) continue
@@ -521,6 +528,7 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
         continue
       }
       held.parent = agent.id
+      agent.open.set(wire, { id: wire, kind: 'subagent' })
     }
   }
   restAdopted(resting)
