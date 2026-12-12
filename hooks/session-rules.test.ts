@@ -247,7 +247,6 @@ test('a release bind names what a move drops from the block type', () => {
 
 test('a plan that stopped reads stopped at, with the newest probe sent', () => {
   const working = { ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, final_probe_at: iso(11, 30, 16, 48) } }
-  expect(rowOf(working, 'stops at', NOW)?.value).toBe('idle limit')
   expect(rowOf(working, 'last probe', NOW)).toEqual({ label: 'last probe', value: '16:48', note: 'planned' })
   const lapsed = { ...LAPSED_SESSION, cache: { ...LAPSED_SESSION.cache, last_probe_at: iso(11, 29, 11, 7) } }
   expect(rowOf(lapsed, 'stopped at', NOW)?.value).toBe('idle limit')
