@@ -556,6 +556,8 @@ function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): A
   const parent = parentOf(info)
   const agent = freshRecord(agentId, state, parent)
   agentListed(agentId, info)
+  // A step that reached the mod before the client's list named the agent counted it for main until now.
+  model.unlisted.delete(info.id)
   model.released.delete(agentId)
   session?.routerReleased.delete(agentId)
   model.agents.set(agentId, agent)

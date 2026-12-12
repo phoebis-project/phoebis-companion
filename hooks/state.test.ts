@@ -1946,6 +1946,34 @@ test('a list read that moves an address to a new client id releases the earlier 
     ])
   })
 
+test('a run whose first step came ahead of its list row and that another loop\'s read adopts rests at its turn end',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await parkedTeammate($, clock, router)
+    // The new run's first step reaches the mod ahead of its list row, so the step counts for main.
+    await step($, clock, RESPAWNED)
+    // A fork's step reads the list that names the new run at work, which moves the address to it, and the new run then
+    // takes a step of its own turn and ends it with nothing open.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running' },
+    ])
+    await step($, clock, 'fork-1')
+    await step($, clock, RESPAWNED)
+    router.setAgents([{ id: RESPAWNED, teammateId: ADDRESS, status: 'idle' }])
+    await complete($, clock, RESPAWNED)
+    expect(told(router)).toEqual([
+      'session_start',
+      'activity main prompt',
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} parked background ${T0 + 1800000}`,
+      `state ${ADDRESS} released`,
+      `agent_start ${ADDRESS}`,
+      `state ${ADDRESS} busy`,
+      `state ${ADDRESS} released`,
+    ])
+  })
+
 test('a list read before a spawn answered leaves the address with the spawn\'s client id', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
