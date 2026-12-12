@@ -96,6 +96,13 @@ test('a 200 registers the tool once and a second call inside ten seconds answers
     expect(router.gets).toHaveLength(2)
   })
 
+test('the registered description fits the 4096 UTF-16 code units that the model reads of a tool that is not deferred',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    expect(router.tools[0]?.description.length).toBeLessThanOrEqual(4096)
+  })
+
 test('a start GET that fails registers the tool and a call answers the redacted error text', CONFIGURED,
   async ($, on) => {
     const sentinel = 'k-sentinel-9f3a'
