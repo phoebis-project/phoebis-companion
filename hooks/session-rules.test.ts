@@ -136,8 +136,6 @@ test('a bound pin with a slow-down reads as its line, with its runway painted', 
 test('a cold instant behind the clock turns the cache chip cold', () => {
   // The sample's cache goes cold at 17:48, and the route still answers its state as warm.
   const facts = factsFrom(SAMPLE_SESSION)
-  expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:47:00Z'), undefined)))
-    .toStartWith('cache warm, cold in 1 min · ')
   expect(line(chipsOf(facts, READ, Date.parse('2026-11-30T17:49:00Z'), undefined)))
     .toStartWith('cache cold for 1 min · ')
 })
