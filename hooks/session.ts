@@ -38,8 +38,6 @@ type Following = {
   reading: boolean
   /** A read fell due while one was out. */
   again: boolean
-  /** The last good read held a pin. */
-  pinned: boolean
   /** The main agent's turn ended, and no read has started at a rest report since. */
   turnEnded: boolean
   /**
@@ -120,7 +118,6 @@ export function followSession(sessionId: string, cursor: number | undefined): vo
     readAt: 0,
     reading: false,
     again: false,
-    pinned: false,
     turnEnded: false,
     started: false,
     told: false,
@@ -239,7 +236,7 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
   const paced = heartbeat && ack.now - own.readAt >= (busy ? BUSY_READ_MS : REST_READ_MS)
   // The registration's read answers no pin for a session that sent no request yet, and a first placement records no
   // action, so the row of a first request would otherwise wait for the busy pace.
-  const unpinned = heartbeat && busy && !own.pinned
+  const unpinned = heartbeat && busy && own.kept === undefined
   if (!moved && !turnEnd && !paced && !unpinned) return
   if (ack.report === 'rest') own.turnEnded = false
   // Answers that land in no stated order could set the cursor back, so one read is out at a time, and the one that is
@@ -299,7 +296,6 @@ async function read($: EngineInterface, config: Settings, own: Following, persis
     // The line counts on the route's clock, so a client clock that is off moves no span.
     const facts = factsOf(body)
     own.kept = facts === undefined ? undefined : { facts, at: now, offset: now - landed }
-    own.pinned = facts !== undefined
     own.readMark = undefined
     changed($)
     // The route answers the actions oldest first.
