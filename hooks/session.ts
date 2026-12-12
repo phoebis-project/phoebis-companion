@@ -185,7 +185,10 @@ export function savedCursor(sessionId: string): SavedCursor | undefined {
   return { id: sessionId, seq: own.cursor }
 }
 
-/** Marks the end of the main agent's turn, so the acknowledgment of its rest report reads the route. */
+/**
+ * Marks the end of the main agent's turn, so the acknowledgment of its rest report reads the route. The session counts
+ * as started from here, since a fork's step can take that rest report out of the queue before it goes out.
+ */
 export function mainTurnEnded(): void {
   if (following === undefined) return
   following.turnEnded = true
