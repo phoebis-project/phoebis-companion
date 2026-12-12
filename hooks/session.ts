@@ -187,7 +187,9 @@ export function savedCursor(sessionId: string): SavedCursor | undefined {
 
 /** Marks the end of the main agent's turn, so the acknowledgment of its rest report reads the route. */
 export function mainTurnEnded(): void {
-  if (following !== undefined) following.turnEnded = true
+  if (following === undefined) return
+  following.turnEnded = true
+  following.started = true
 }
 
 /**
@@ -231,7 +233,7 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     own.cursor = ack.actionSequence
     persist()
   }
-  if (ack.turning || own.turnEnded || ack.report === 'rest') own.started = true
+  if (ack.turning || ack.report === 'rest') own.started = true
   // A session that waits for its first prompt would otherwise read at each heartbeat, since the route answers no pin
   // before the first request.
   const busy = ack.busy && own.started

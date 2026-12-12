@@ -487,27 +487,22 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       continue
     }
     const hasLiveChild = rows.some((child) => child.parentId === row.id && LIVE.has(child.status))
-    if (row.status === 'idle' && hasLiveChild) {
-      // A run at rest whose child the same read lists as live can have that child open. It takes its record at rest in
-      // this step, as a registration adopts such a pair, so the record of a child at work finds its parent and the
-      // parent stays parked.
-      giveAddress(address, row.id, parentOf(row), arrived)
-      resting.push(adopt(address, row, 'idle'))
-      continue
-    }
-    if (row.status === 'idle' || (!model.agents.has(address) && !hasLiveChild)) {
+    if (!hasLiveChild && (row.status === 'idle' || !model.agents.has(address))) {
       // A run at rest with nothing open holds no record, so no parent keeps an entry for it, and a move with no record
       // releases nothing. A run at work with a listed live child goes on to take its record, so the pass below can move
       // that child under it.
       giveAddress(address, row.id, undefined, arrived)
       continue
     }
-    // A run at work takes the place of the record under the address in this step, busy and announced behind the earlier
-    // run's release, as a registration adopts a live row, so its parent's entry never stands without a record. A run at
-    // work with a listed live child and no record under the address takes its record here too, with no earlier record
-    // to release.
+    // A run at rest whose child the same read lists as live can have that child open. It takes its record at rest in
+    // this step, as a registration adopts such a pair, so the record of a child at work finds its parent and the parent
+    // stays parked. A run at work takes the place of the record under the address in this step, busy and announced
+    // behind the earlier run's release, as a registration adopts a live row, so its parent's entry never stands without
+    // a record. A run at work with a listed live child and no record under the address takes its record here too, with
+    // no earlier record to release.
     giveAddress(address, row.id, parentOf(row), arrived)
-    working.push(adopt(address, row, 'busy'))
+    if (row.status === 'idle') resting.push(adopt(address, row, 'idle'))
+    else working.push(adopt(address, row, 'busy'))
   }
   // A child at work that the read names under a run adopted in this step, at rest or at work, has no record where the
   // read named it first or it has no address, so it is adopted here, as a moved run at work is. A child whose own event
