@@ -191,9 +191,9 @@ points:
 The points 4 and 5 count heartbeats alone, so the acknowledgment of a presence report starts no read by its age. While
 main is busy and the last read answered no pin, the acknowledgment of each heartbeat starts a read whatever the age of
 the last one, so the line of a session's first request does not wait for the minute of point 4. A session whose main
-took no prompt and ended no turn yet counts as not busy for both points, although the router holds main as busy from the
-registration. With Session line off and Session event lines on, the mod reads at the points 1 and 2 alone, and with both
-off it reads at none.
+took no prompt, ran no step of its own and ended no turn yet counts as not busy for both points, although the router
+holds main as busy from the registration. With Session line off and Session event lines on, the mod reads at the points
+1 and 2 alone, and with both off it reads at none.
 
 One read is out at a time, and it waits up to three seconds for its answer. An acknowledgment at which a read falls due
 meanwhile starts one more read behind it, so a burst of reports can cost one read more than the sequence asks for. A

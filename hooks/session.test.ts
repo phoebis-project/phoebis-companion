@@ -54,8 +54,15 @@ async function complete($: Engine, clock: MockClock): Promise<void> {
   await clock.settle()
 }
 
-async function step($: Engine, clock: MockClock): Promise<void> {
-  const stream = $.turn.step({ turnId: 'turn-1', index: 0, model: 'claude-haiku-4-5', messageCount: 1 })
+// A step of the main agent, or of the loop that `agentId` names.
+async function step($: Engine, clock: MockClock, agentId?: string): Promise<void> {
+  const stream = $.turn.step({
+    turnId: 'turn-1',
+    index: 0,
+    model: 'claude-haiku-4-5',
+    messageCount: 1,
+    ...(agentId === undefined ? {} : { agentId }),
+  })
   for await (const _chunk of stream) {
     // Read to the end, as the engine reads a step.
   }
@@ -229,15 +236,46 @@ test('a session whose turns start with no prompt reads at the busy pace once its
     const { clock, router } = host(on)
     router.setActionSequence(7)
     router.setSession(PINNED)
-    // A turn that a cron fire or a notification starts sends no prompt report, so the session leaves its wait for a
-    // first prompt at the end of such a turn alone.
+    // A turn that a cron fire or a notification starts sends no prompt report. A fork that works for main behind the
+    // turn's end leaves main busy and starts no turn of main, so the session leaves its wait for a first prompt at the
+    // turn's end.
     await start($, clock)
     await step($, clock)
     await complete($, clock)
-    await step($, clock)
+    await step($, clock, 'fork-1')
     // The heartbeat at 75 seconds is the first that comes 60 seconds after the read at the turn's end.
     await clock.advance(75_000)
     expect(afters(router)).toHaveLength(3)
+  })
+
+test('a turn that starts with no prompt report reads at the busy pace from the main agent\'s first step', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    router.setSession(PINNED)
+    // A turn that a cron fire starts, and one that a reload of the plugin follows anew, send no prompt report.
+    await start($, clock)
+    await step($, clock)
+    // The heartbeat at 75 seconds is the first that comes 60 seconds after the registration's read.
+    await clock.advance(75_000)
+    expect(afters(router)).toHaveLength(2)
+  })
+
+test('a prompt whose report the router acknowledges behind the turn\'s end and a fork\'s step reads at the busy pace',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    router.setActionSequence(7)
+    router.setSession(PINNED)
+    await start($, clock)
+    // The router answers the prompt's report with a 503, so the report waits a second while main ends its turn and a
+    // fork's step takes main's queued rest report out of the queue.
+    router.answer(() => ({ status: 503, body: { code: 'quiesced' } }))
+    await prompt($, clock)
+    await complete($, clock)
+    await step($, clock, 'fork-1')
+    // The heartbeat at 75 seconds is the first that comes 60 seconds after the registration's read.
+    await clock.advance(75_000)
+    expect(afters(router)).toHaveLength(2)
   })
 
 test('while the main agent rests, the first heartbeat 10 minutes after the last read starts a read', CONFIGURED,

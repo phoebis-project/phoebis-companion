@@ -41,8 +41,8 @@ type Following = {
   /** The main agent's turn ended, and no read has started at a rest report since. */
   turnEnded: boolean
   /**
-   * The main agent took a prompt or ended a turn. The router holds it busy from the registration, so until then the
-   * session counts as idle for the reads at a heartbeat.
+   * An acknowledgment found the main agent's own turn running, or the main agent ended a turn. The router holds it
+   * busy from the registration, so until then the session counts as idle for the reads at a heartbeat.
    */
   started: boolean
   /** The debug line of a router without the action sequence is written. */
@@ -74,7 +74,12 @@ export type Acknowledged = {
   /** The main agent is busy. */
   busy: boolean
   now: number
-  report: 'heartbeat' | 'other' | 'prompt' | 'rest'
+  report: 'heartbeat' | 'other' | 'rest'
+  /**
+   * The main agent's own turn runs, which a prompt or a step of its own starts. The registration and a fork's work
+   * leave it false, though either leaves the main agent busy.
+   */
+  turning: boolean
 }
 
 let needs = { events: false, line: false }
@@ -226,7 +231,7 @@ export function sessionAcknowledged($: EngineInterface, config: Settings, ack: A
     own.cursor = ack.actionSequence
     persist()
   }
-  if (ack.report === 'prompt' || ack.report === 'rest') own.started = true
+  if (ack.turning || own.turnEnded || ack.report === 'rest') own.started = true
   // A session that waits for its first prompt would otherwise read at each heartbeat, since the route answers no pin
   // before the first request.
   const busy = ack.busy && own.started

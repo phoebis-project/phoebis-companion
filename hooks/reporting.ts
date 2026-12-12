@@ -1347,6 +1347,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
       busy: model.agents.get(MAIN)?.state === 'busy',
       now,
       report: acknowledgedKind(report),
+      turning: model.turning.has(MAIN),
     }, () => void pump($))
     return
   }
@@ -1383,7 +1384,6 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
 // The kind of an acknowledged report that paces the reads of the session route.
 function acknowledgedKind(report: Report): Acknowledged['report'] {
   if (report.event === 'heartbeat') return 'heartbeat'
-  if (report.event === 'activity' && report.kind === 'prompt') return 'prompt'
   return report.event === 'state' && report.agent_id === MAIN && report.state !== 'busy' ? 'rest' : 'other'
 }
 
