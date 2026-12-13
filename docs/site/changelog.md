@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.1
 
 - In the first turn that the companion follows behind a start or a reload of the plugin, when no prompt opens that
   turn, the session line reads about once a minute from the main agent's first step, where it read every 10 minutes to
