@@ -12,7 +12,7 @@ concurrency:
 env:
   # The one client version of the checks. A person raises it: an unpinned client would let a release of the client turn
   # the job red.
-  CLAUDE_CODE_VERSION: 2.1.332
+  CLAUDE_CODE_VERSION: 2.1.346
 jobs:
   plugin:
     runs-on: ubuntu-24.04
