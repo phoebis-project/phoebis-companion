@@ -463,8 +463,8 @@ function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo)
 // read's number, so a live row takes the address from an ended holder that the same read lists. A live row that takes
 // an address which no client id held, or that holds its own address, leaves the loop with its address. Where no record
 // stands under that address, the run takes its record behind the loop once the read lists a child that the pass moves,
-// so the run parks on that child at its turn end. The step answers the client ids of the rows that the compare held
-// back, so a caller that judges one of them asks again.
+// so the run parks on that child at its turn end, but a run that the mod released takes none while its row rests. The
+// step answers the client ids of the rows that the compare held back, so a caller that judges one of them asks again.
 function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   const heldBack = new Set<string>()
   const arrived = ++model.order
