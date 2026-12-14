@@ -460,8 +460,11 @@ function parentsFirst<T>(entries: readonly T[], infoOf: (entry: T) => AgentInfo)
 // row's parent as an address and the parent's own row gives that address. The host answers its list reads in no stated
 // order, so a read that was asked ahead of the arrival that gave an address to its holder and that holds no row of that
 // holder says nothing about it. A read that lists the holder's own row shows whether the holder ended, whatever the
-// read's number, so a live row takes the address from an ended holder that the same read lists. The step answers the
-// client ids of the rows that the compare held back, so a caller that judges one of them asks again.
+// read's number, so a live row takes the address from an ended holder that the same read lists. A live row that takes
+// an address which no client id held, or that holds its own address, leaves the loop with its address. Where no record
+// stands under that address, the run takes its record behind the loop once the read lists a child that the pass moves,
+// so the run parks on that child at its turn end. The step answers the client ids of the rows that the compare held
+// back, so a caller that judges one of them asks again.
 function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   const heldBack = new Set<string>()
   const arrived = ++model.order
@@ -470,12 +473,14 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   if (!rows.some((row) => row.teammateId !== undefined)) return heldBack
   const resting: AgentRecord[] = []
   const working: AgentRecord[] = []
+  const unrecorded: { address: string; row: AgentInfo }[] = []
   for (const row of parentsFirst(rows, (row) => row)) {
     const address = row.teammateId
     if (address === undefined) continue
     const holder = model.addresses.get(address)
-    if (holder === undefined) {
-      giveAddress(address, row.id, undefined, arrived)
+    if (holder === undefined) giveAddress(address, row.id, undefined, arrived)
+    if (holder === undefined || holder === row.id) {
+      if (LIVE.has(row.status) && !model.agents.has(address)) unrecorded.push({ address, row })
       continue
     }
     const holderRow = byId.get(holder)
@@ -490,7 +495,8 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     if (!hasLiveChild && (row.status === 'idle' || !model.agents.has(address))) {
       // A run at rest with nothing open holds no record, so no parent keeps an entry for it, and a move with no record
       // releases nothing. A run at work with a listed live child goes on to take its record, so the pass below can move
-      // that child under it.
+      // that child under it. A later read meets this run at the exit of its own address, and collects it once that read
+      // lists a child that the pass moves.
       giveAddress(address, row.id, undefined, arrived)
       continue
     }
@@ -504,13 +510,34 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     if (row.status === 'idle') resting.push(adopt(address, row, 'idle'))
     else working.push(adopt(address, row, 'busy'))
   }
-  // A child at work that the read names under a run adopted in this step, at rest or at work, has no record where the
-  // read named it first or it has no address, so it is adopted here, as a moved run at work is. A child whose own event
-  // made its record while the run held no address names main or the run's client id as its parent, so it moves under
-  // the run with what it holds open. The parent that it named keeps its entry until the child's release, so a main at
-  // rest stays parked where no record joins it to the run. Either way the child joins the run's open set, which `rest`
-  // reads at the run's turn end, so the run parks on it: a run at rest reaches that end in this step, and a run at work
-  // at the end of the turn that it runs.
+  // The marking runs children first, since a collected child that takes its record counts as a child that the pass
+  // moves for its collected parent. The adoption runs parents first, so the record of a collected child finds its
+  // parent's.
+  const adopting = new Set<string>()
+  for (const { address, row } of [...unrecorded].reverse()) {
+    const moves = rows.some((child) => {
+      if (child.parentId !== row.id || !LIVE.has(child.status)) return false
+      const wire = rowWire(child)
+      if (wire === undefined) return false
+      if (model.agents.has(wire) || adopting.has(wire)) return true
+      return child.status !== 'idle' && !model.released.has(wire)
+    })
+    if (moves) adopting.add(address)
+  }
+  for (const { address, row } of unrecorded) {
+    if (!adopting.has(address)) continue
+    if (row.status === 'idle') resting.push(adopt(address, row, 'idle'))
+    else working.push(adopt(address, row, 'busy'))
+  }
+  // A child at work that the read names under a run adopted in this step, by the tail or behind the loop, at rest or at
+  // work, has no record where the read named it first or it has no address, so it is adopted here, as a moved run at
+  // work is. A child that the mod released as ended stays released while the client still lists it as `waiting`, since
+  // an adoption would start the ended run again on the router. A child whose own event made its record while the run
+  // held no address names main or the run's client id as its parent, so it moves under the run with what it holds open.
+  // The parent that it named keeps its entry until the child's release, so a main at rest stays parked where no record
+  // joins it to the run. Either way the child joins the run's open set, which `rest` reads at the run's turn end, so
+  // the run parks on it: a run at rest reaches that end in this step, and a run at work at the end of the turn that it
+  // runs.
   for (const agent of [...resting, ...working]) {
     const rowId = model.addresses.get(agent.id)
     for (const child of rows) {
@@ -519,7 +546,7 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
       if (wire === undefined) continue
       const held = model.agents.get(wire)
       if (held === undefined) {
-        if (child.status !== 'idle') adopt(wire, child, 'busy')
+        if (child.status !== 'idle' && !model.released.has(wire)) adopt(wire, child, 'busy')
         continue
       }
       held.parent = agent.id
@@ -881,7 +908,12 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
       resting.push(adopt(next.id, next.info, 'idle'))
       continue
     }
-    adopt(next.id, next.info, 'busy')
+    const agent = adopt(next.id, next.info, 'busy')
+    // The list read above can have adopted a teammate of this run ahead of it, and that teammate's record found no
+    // open set of its parent to join.
+    for (const child of model.agents.values()) {
+      if (child.parent === agent.id) agent.open.set(child.id, { id: child.id, kind: 'subagent' })
+    }
   }
   restAdopted(resting)
   for (const agent of [...model.agents.values()]) {

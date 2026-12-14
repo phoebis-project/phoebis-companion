@@ -6,6 +6,11 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
+## Unreleased
+
+- With agent teams, a teammate that is first started while the reports are off is reported as parked at the end of its
+  turn while a teammate of its own works, where it was reported as released.
+
 ## 0.2.1
 
 - In the first turn that the companion follows behind a start or a reload of the plugin, when no prompt opens that

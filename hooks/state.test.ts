@@ -2177,14 +2177,14 @@ test('a registration parks a resting teammate on its child that the answer holds
   expect(told(router)).toEqual(['session_start', 'state agent-7 busy', `state ${ADDRESS} parked background`])
 })
 
-test('a registration parks a resting teammate on its child that a step adopted while the registration\'s read was out',
+test('a registration parks a resting subagent on its child that a step adopted while the registration\'s read was out',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
     router.setAgents([
-      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
-      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+      { id: 'agent-6', status: 'idle' },
+      { id: 'agent-7', status: 'running', parentId: 'agent-6' },
     ])
-    heldBusy(router, ADDRESS, 'agent-7')
+    heldBusy(router, 'agent-6', 'agent-7')
     // The host holds the registration's list read, and a step of the child reads the list and adopts the child ahead
     // of its parent.
     const landRegistration = router.holdList()
@@ -2192,7 +2192,29 @@ test('a registration parks a resting teammate on its child that a step adopted w
     await step($, clock, 'agent-7')
     landRegistration()
     await clock.settle()
-    expect(told(router).filter((line) => line.includes(ADDRESS))).toEqual([`state ${ADDRESS} parked background`])
+    expect(told(router).filter((line) => line.includes('agent-6'))).toEqual(['state agent-6 parked background'])
+  })
+
+test('a subagent that a registration adopts at work parks at its turn end on its teammate that the same read adopted ' +
+  'first', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    // The router holds a subagent, its teammate and the teammate's child, each at work, and no record stands for them.
+    router.setAgents([
+      { id: 'agent-6', status: 'running' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running', parentId: 'agent-6' },
+      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+    ])
+    heldBusy(router, 'agent-6', ADDRESS, 'agent-7')
+    await start($, clock)
+    // The subagent ends its turn while its teammate works.
+    router.setAgents([
+      { id: 'agent-6', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running', parentId: 'agent-6' },
+      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+    ])
+    const before = told(router).length
+    await complete($, clock, 'agent-6')
+    expect(told(router).slice(before)).toEqual(['state agent-6 parked background'])
   })
 
 test('a failed turn-end read that returns behind the agent\'s next run rests nothing', CONFIGURED, async ($, on) => {
@@ -2839,6 +2861,201 @@ test('a child spawn that lands behind the start that turns the reports on leaves
     const before = told(router).length
     await complete($, clock, RESPAWNED)
     expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
+test('a teammate first started while the reports are off parks at its turn end on a teammate of its own that the ' +
+  'registration\'s read names at work', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The router refuses the next prompt's report, which turns the reports off. Main starts a teammate while they are
+    // off, so its spawn answer gives it nothing, and the teammate starts a teammate of its own.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, TEAMMATE)
+    // A start turns the reports on again, and its registration's read is the first that names the two, both at work.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await start($, clock)
+    // The teammate ends its turn while its child works.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    const before = told(router).length
+    await complete($, clock, TEAMMATE)
+    expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
+test('a teammate first started while the reports are off parks at its turn end on a resting teammate of its own ' +
+  'whose spawn answer lands behind the registration\'s read', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The router refuses the next prompt's report, which turns the reports off. Main starts a teammate while they are
+    // off, and the teammate starts a teammate of its own whose answer the client holds for a second.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: SECOND, teammateId: SECOND_ADDRESS }
+    })
+    const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore', parentAgentId: TEAMMATE } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // A start turns the reports on again while the child's spawn is out. Its registration's read names the teammate at
+    // work with no child, so the teammate takes its address and no record, and the child's answer files it under main.
+    router.setAgents([{ id: TEAMMATE, teammateId: ADDRESS, status: 'running' }])
+    await start($, clock)
+    await clock.advance(1000)
+    await spawning
+    await clock.settle()
+    // The child starts a background command and ends its turn on it. The read of that turn end lists the child at rest
+    // beside the teammate at work.
+    await call($, clock, router, { ...bash('bg-1')[0], agentId: SECOND }, bash('bg-1')[1])
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+    ])
+    await complete($, clock, SECOND)
+    // The teammate ends its turn while its child's command runs.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+    ])
+    const before = told(router).length
+    await complete($, clock, TEAMMATE)
+    expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
+// A third teammate, which the second one spawns: its client id and its address.
+const THIRD = 'ctwin-7a1e4c9b2d6f8035'
+const THIRD_ADDRESS = 'third@session-22222222'
+
+test('a teammate first started while the reports are off parks at its turn end on a resting teammate of its own that ' +
+  'a third keeps parked', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    // The router refuses the next prompt's report, which turns the reports off. Main starts a teammate while they are
+    // off, the teammate starts a second, and the second starts a third.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, TEAMMATE)
+    router.answerSpawn(() => ({ agentId: THIRD, teammateId: THIRD_ADDRESS }))
+    await spawn($, clock, SECOND)
+    // A start turns the reports on again. While the host holds its registration's read, a step of the first teammate
+    // reads the list, the first read that names the three, with the second at rest while the third works.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+      { id: THIRD, teammateId: THIRD_ADDRESS, status: 'running', parentId: SECOND },
+    ])
+    const landRegistration = router.holdList()
+    await start($, clock)
+    await step($, clock, TEAMMATE)
+    landRegistration()
+    await clock.settle()
+    // The first teammate ends its turn while the third works.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+      { id: THIRD, teammateId: THIRD_ADDRESS, status: 'running', parentId: SECOND },
+    ])
+    const before = told(router).length
+    await complete($, clock, TEAMMATE)
+    expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
+  })
+
+test('a teammate released behind its subagent stays released at a heartbeat whose read still lists that subagent as ' +
+  'waiting', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    await spawn($, clock, TEAMMATE)
+    // The teammate rests, parked on its subagent, which the kit's spawn answer names `agent-2`.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-2', status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    // The subagent ends its turn with nothing open while the client lists it as waiting, so it is released, and the
+    // teammate, parked on it alone, with it.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-2', status: 'waiting', parentId: TEAMMATE },
+    ])
+    await complete($, clock, 'agent-2')
+    expect(told(router).slice(-2)).toEqual(['state agent-2 released', `state ${ADDRESS} released`])
+    const before = told(router).length
+    // A heartbeat's read lists both rows as they stand.
+    await clock.advance(25000)
+    expect(told(router).slice(before)).toEqual([])
+  })
+
+test('a released subagent that the client still lists as waiting stays released where a read adopts its teammate ' +
+  'through another subagent at work', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    await spawn($, clock, TEAMMATE)
+    // The teammate rests, parked on its subagent `agent-2`, and the subagent ends its turn with nothing open while the
+    // client lists it as waiting, so both are released.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-2', status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-2', status: 'waiting', parentId: TEAMMATE },
+    ])
+    await complete($, clock, 'agent-2')
+    // The router refuses the next prompt's report, which turns the reports off. The teammate works again while they are
+    // off and starts a second subagent, which the kit's spawn answer names `agent-3`.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    await spawn($, clock, TEAMMATE)
+    // A start turns the reports on again. Its registration's read lists the teammate at work beside both subagents, and
+    // the router names the teammate and `agent-2` released, as their releases left them.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running' },
+      { id: 'agent-2', status: 'waiting', parentId: TEAMMATE },
+      { id: 'agent-3', status: 'running', parentId: TEAMMATE },
+    ])
+    router.answer((_body, ack) => ok({
+      ...ack,
+      agents: [
+        { agent_id: 'main', state: 'busy', request_generation: 1 },
+        { agent_id: ADDRESS, state: 'released', request_generation: 1 },
+        { agent_id: 'agent-2', state: 'released', request_generation: 1 },
+      ],
+    }))
+    const before = told(router).length
+    await start($, clock)
+    // The teammate ends its turn while its second subagent works.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: 'agent-2', status: 'waiting', parentId: TEAMMATE },
+      { id: 'agent-3', status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    expect(told(router).slice(before).filter((line) => line.includes('agent-2'))).toEqual([])
+    expect(told(router).at(-1)).toBe(`state ${ADDRESS} parked background`)
   })
 
 test('a child that moves under a run adopted at rest keeps a resting main parked where the run\'s parent holds no ' +
