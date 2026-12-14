@@ -10,6 +10,8 @@ release's tag holds it, since the tag stays published.
 
 - With agent teams, a teammate that is first started while the reports are off is reported as parked at the end of its
   turn while a teammate of its own works, where it was reported as released.
+- With agent teams, the main agent is reported as parked while a run works whose parent the companion holds no record
+  of, where it was reported as idle.
 
 ## 0.2.1
 

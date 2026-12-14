@@ -534,12 +534,13 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   // work is. A child that the mod released as ended stays released while the client still lists it as `waiting`, since
   // an adoption would start the ended run again on the router. A child whose own event made its record while the run
   // held no address names main or the run's client id as its parent, so it moves under the run with what it holds open.
-  // The parent that it named keeps its entry until the child's release, so a main at rest stays parked where no record
-  // joins it to the run. Either way the child joins the run's open set, which `rest` reads at the run's turn end, so
-  // the run parks on it: a run at rest reaches that end in this step, and a run at work at the end of the turn that it
-  // runs. A child that the pass adopts held no record either, so its own listed children can hold records that name
-  // main as well, and it gets a turn of the pass. The rows name a run by the client id that holds its address, and a
-  // run with no address by its own id, which is its client id.
+  // Main keeps its entry for a child that named it until the child's release, as it keeps the entry that `adopt` gives
+  // it for a run whose listed parent holds no record, so a main at rest stays parked where no record joins it to the
+  // run. Either way the child joins the run's open set, which `rest` reads at the run's turn end, so the run parks on
+  // it: a run at rest reaches that end in this step, and a run at work at the end of the turn that it runs. A child
+  // that the pass adopts held no record either, so its own listed children can hold records that name main as well, and
+  // it gets a turn of the pass. The rows name a run by the client id that holds its address, and a run with no address
+  // by its own id, which is its client id.
   const adopted = [...resting, ...working]
   for (const agent of adopted) {
     const rowId = model.addresses.get(agent.id) ?? agent.id
@@ -580,8 +581,10 @@ function rowsByWire(rows: AgentInfo[], order: number): Map<string, AgentInfo> {
 }
 
 // A live agent the mod meets first in the client's list or the router's answer (one that ran before this load, or one
-// resumed after its release) joins its parent's open set, so the parent stays parked on it until it ends. A run that is
-// adopted at work is announced by the adoption, so no caller can leave the report out.
+// resumed after its release) joins its parent's open set, so the parent stays parked on it until it ends. A run whose
+// listed parent holds no record joins main's open set, since no other agent holds that run open, so a main at rest
+// stays parked while the run works. A run that is adopted at work is announced by the adoption, so no caller can leave
+// the report out.
 function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): AgentRecord {
   const parent = parentOf(info)
   const agent = freshRecord(agentId, state, parent)
@@ -591,8 +594,8 @@ function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): A
   model.released.delete(agentId)
   session?.routerReleased.delete(agentId)
   model.agents.set(agentId, agent)
-  const owner = model.agents.get(parent)
-  if (owner !== undefined) change(owner, () => owner.open.set(agentId, { id: agentId, kind: 'subagent' }))
+  const owner = model.agents.get(parent) ?? mainAgent()
+  change(owner, () => owner.open.set(agentId, { id: agentId, kind: 'subagent' }))
   if (state === 'busy') report(agentId, 'busy')
   return agent
 }

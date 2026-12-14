@@ -2863,6 +2863,31 @@ test('a child spawn that lands behind the start that turns the reports on leaves
     expect(told(router).slice(before)).toEqual([`state ${ADDRESS} parked background`])
   })
 
+test('a run adopted at work under a parent with no record keeps a resting main parked once its moved child ends',
+  CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The earlier run ends while the reports are on, so it and its resting parent, which held nothing else open, are
+    // released.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+    ])
+    await complete($, clock, TEAMMATE)
+    await respawnedAtWork($, clock, router)
+    // Main ends its turn, and the child ends ahead of the new run's turn end.
+    await complete($, clock)
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running', parentId: 'agent-1' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'completed', parentId: RESPAWNED },
+    ])
+    const before = told(router).length
+    await complete($, clock, SECOND)
+    expect(told(router).slice(before)).toEqual([`state ${SECOND_ADDRESS} released`])
+  })
+
 test('a teammate first started while the reports are off parks at its turn end on a teammate of its own that the ' +
   'registration\'s read names at work', CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
