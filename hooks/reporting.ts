@@ -649,8 +649,9 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
   if (info !== undefined) {
     const wire = rowWire(info)
     // Another event of this loop, or its spawn's answer, can have made the record while this read was out, and that
-    // record keeps its open set.
-    if (wire !== undefined && !model.agents.has(wire)) adopt(wire, info, 'idle')
+    // record keeps its open set. A list read can have adopted a teammate of this run ahead of it, and that teammate's
+    // record found no open set of its parent to join.
+    if (wire !== undefined && !model.agents.has(wire)) joinChildren(adopt(wire, info, 'idle'))
     return wire === undefined ? undefined : { agentId: wire, heldBy: model.addresses.get(wire) }
   }
   // An unreadable list judges nothing, so the loop's next event asks again.

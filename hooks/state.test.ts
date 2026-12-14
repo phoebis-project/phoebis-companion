@@ -2217,6 +2217,30 @@ test('a subagent that a registration adopts at work parks at its turn end on its
     expect(told(router).slice(before)).toEqual(['state agent-6 parked background'])
   })
 
+test('a subagent that its own step adopts parks at its turn end on its teammate that a registration\'s read adopted ' +
+  'first', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    // A subagent, its teammate and the teammate's child work, no record stands for them, and the router holds main
+    // alone, so the registration's read adopts the teammate for its child and the subagent's own step adopts it.
+    router.setAgents([
+      { id: 'agent-6', status: 'running' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running', parentId: 'agent-6' },
+      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+    ])
+    heldBusy(router)
+    await start($, clock)
+    await step($, clock, 'agent-6')
+    // The subagent ends its turn while its teammate works.
+    router.setAgents([
+      { id: 'agent-6', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'running', parentId: 'agent-6' },
+      { id: 'agent-7', status: 'running', parentId: TEAMMATE },
+    ])
+    const before = told(router).length
+    await complete($, clock, 'agent-6')
+    expect(told(router).slice(before)).toEqual(['state agent-6 parked background'])
+  })
+
 test('a failed turn-end read that returns behind the agent\'s next run rests nothing', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   await start($, clock)
