@@ -484,7 +484,10 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     const holder = model.addresses.get(address)
     if (holder === undefined) giveAddress(address, row.id, undefined, arrived)
     if (holder === undefined || holder === row.id) {
-      if (LIVE.has(row.status) && !model.agents.has(address)) unrecorded.push({ address, row })
+      // The mod's release ended the run on the router, and a row at rest shows no turn after it, so an adoption
+      // would start the ended run again. A row at work shows a turn that the client gave it.
+      const restsReleased = row.status === 'idle' && model.released.has(address)
+      if (LIVE.has(row.status) && !model.agents.has(address) && !restsReleased) unrecorded.push({ address, row })
       continue
     }
     const holderRow = byId.get(holder)

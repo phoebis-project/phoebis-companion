@@ -3054,6 +3054,43 @@ test('a teammate released behind its subagent stays released at a heartbeat whos
     expect(told(router).slice(before)).toEqual([])
   })
 
+test('a teammate released at rest stays released while a teammate of its own takes a later turn', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: TEAMMATE, teammateId: ADDRESS }))
+    await spawn($, clock)
+    router.answerSpawn(() => ({ agentId: SECOND, teammateId: SECOND_ADDRESS }))
+    await spawn($, clock, TEAMMATE)
+    // The first teammate rests, parked on the second.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await complete($, clock, TEAMMATE)
+    // The second ends its turn with nothing open, so it is released, and the first, parked on it alone, with it.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+    ])
+    await complete($, clock, SECOND)
+    expect(told(router).slice(-2)).toEqual([`state ${SECOND_ADDRESS} released`, `state ${ADDRESS} released`])
+    const before = told(router).length
+    // The second takes a later turn while the first rests, and ends it.
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: TEAMMATE },
+    ])
+    await step($, clock, SECOND)
+    router.setAgents([
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'idle' },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'idle', parentId: TEAMMATE },
+    ])
+    await complete($, clock, SECOND)
+    expect(told(router).slice(before).filter((line) => line.includes(ADDRESS))).toEqual([])
+  })
+
 test('a released subagent that the client still lists as waiting stays released where a read adopts its teammate ' +
   'through another subagent at work', CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
