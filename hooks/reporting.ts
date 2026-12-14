@@ -537,16 +537,19 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
   // The parent that it named keeps its entry until the child's release, so a main at rest stays parked where no record
   // joins it to the run. Either way the child joins the run's open set, which `rest` reads at the run's turn end, so
   // the run parks on it: a run at rest reaches that end in this step, and a run at work at the end of the turn that it
-  // runs.
-  for (const agent of [...resting, ...working]) {
-    const rowId = model.addresses.get(agent.id)
+  // runs. A child that the pass adopts held no record either, so its own listed children can hold records that name
+  // main as well, and it gets a turn of the pass. The rows name a run by the client id that holds its address, and a
+  // run with no address by its own id, which is its client id.
+  const adopted = [...resting, ...working]
+  for (const agent of adopted) {
+    const rowId = model.addresses.get(agent.id) ?? agent.id
     for (const child of rows) {
       if (child.parentId !== rowId || !LIVE.has(child.status)) continue
       const wire = rowWire(child)
       if (wire === undefined) continue
       const held = model.agents.get(wire)
       if (held === undefined) {
-        if (child.status !== 'idle' && !model.released.has(wire)) adopt(wire, child, 'busy')
+        if (child.status !== 'idle' && !model.released.has(wire)) adopted.push(adopt(wire, child, 'busy'))
         continue
       }
       held.parent = agent.id

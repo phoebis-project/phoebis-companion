@@ -3058,6 +3058,58 @@ test('a released subagent that the client still lists as waiting stays released 
     expect(told(router).at(-1)).toBe(`state ${ADDRESS} parked background`)
   })
 
+test('a subagent that the child pass adopts under a run started again while the reports are off parks on a teammate ' +
+  'of its own whose spawn answer lands behind the start', CONFIGURED, async ($, on) => {
+    const { clock, router } = host(on)
+    await restingParent($, clock, router)
+    // The router refuses the next prompt's report, which turns the reports off. The teammate is started again under its
+    // name while they are off, and its new run starts a subagent, which gets no address and starts a teammate whose
+    // answer the client holds for a second. The kit's spawn answer names the subagent `agent-4`.
+    router.answer(() => ({ status: 401 }))
+    await submit($, clock, 'composer')
+    router.answerSpawn(() => ({ agentId: RESPAWNED, teammateId: ADDRESS }))
+    await spawn($, clock, 'agent-1')
+    await spawn($, clock, RESPAWNED)
+    router.answerSpawn(async () => {
+      await clock.sleep(1000)
+      return { agentId: SECOND, teammateId: SECOND_ADDRESS }
+    })
+    const spawning = $.agent.spawn({ prompt: '', description: '', subagentType: 'Explore', parentAgentId: 'agent-4' } as
+      Parameters<Engine['agent']['spawn']>[0])
+    await clock.settle()
+    // A start turns the reports on again while the grandchild's spawn is out, so its answer files it under main.
+    await start($, clock)
+    await clock.advance(1000)
+    await spawning
+    await clock.settle()
+    // A heartbeat's read is the first that names the new run and its subagent, each at work beside the grandchild.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running', parentId: 'agent-1' },
+      { id: 'agent-4', status: 'running', parentId: RESPAWNED },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: 'agent-4' },
+    ])
+    await clock.advance(25000)
+    // The subagent holds the grandchild open, and nothing else.
+    expect(router.values.get('model')).toMatchObject({
+      agents: expect.arrayContaining([
+        expect.objectContaining({ id: 'agent-4', open: [{ id: SECOND_ADDRESS, kind: 'subagent' }] }),
+      ]),
+    })
+    // The subagent ends its turn while the grandchild works.
+    router.setAgents([
+      { id: 'agent-1', status: 'idle' },
+      { id: TEAMMATE, teammateId: ADDRESS, status: 'completed', parentId: 'agent-1' },
+      { id: RESPAWNED, teammateId: ADDRESS, status: 'running', parentId: 'agent-1' },
+      { id: 'agent-4', status: 'idle', parentId: RESPAWNED },
+      { id: SECOND, teammateId: SECOND_ADDRESS, status: 'running', parentId: 'agent-4' },
+    ])
+    const before = told(router).length
+    await complete($, clock, 'agent-4')
+    expect(told(router).slice(before)).toEqual(['state agent-4 parked background'])
+  })
+
 test('a child that moves under a run adopted at rest keeps a resting main parked where the run\'s parent holds no ' +
   'record', CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)
