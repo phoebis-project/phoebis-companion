@@ -495,7 +495,7 @@ function noteTeammates(rows: AgentInfo[], order: number): Set<string> {
     if (!hasLiveChild && (row.status === 'idle' || !model.agents.has(address))) {
       // A run at rest with nothing open holds no record, so no parent keeps an entry for it, and a move with no record
       // releases nothing. A run at work with a listed live child goes on to take its record, so the pass below can move
-      // that child under it. A later read meets this run at the exit of its own address, and collects it once that read
+      // that child under it. A later read meets this run at the exit of its own address, and adopts it once that read
       // lists a child that the pass moves.
       giveAddress(address, row.id, undefined, arrived)
       continue
