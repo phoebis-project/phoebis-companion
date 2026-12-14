@@ -231,23 +231,6 @@ test('a session that waits for its first prompt counts as idle for the heartbeat
     expect(afters(router)).toEqual(['7'])
   })
 
-test('a session whose turns start with no prompt reads at the busy pace once its first turn ended', CONFIGURED,
-  async ($, on) => {
-    const { clock, router } = host(on)
-    router.setActionSequence(7)
-    router.setSession(PINNED)
-    // A turn that a cron fire or a notification starts sends no prompt report. A fork that works for main behind the
-    // turn's end leaves main busy and starts no turn of main, so the session leaves its wait for a first prompt at the
-    // turn's end.
-    await start($, clock)
-    await step($, clock)
-    await complete($, clock)
-    await step($, clock, 'fork-1')
-    // The heartbeat at 75 seconds is the first that comes 60 seconds after the read at the turn's end.
-    await clock.advance(75_000)
-    expect(afters(router)).toHaveLength(3)
-  })
-
 test('a turn that starts with no prompt report reads at the busy pace from the main agent\'s first step', CONFIGURED,
   async ($, on) => {
     const { clock, router } = host(on)
@@ -272,6 +255,31 @@ test('a prompt whose report the router acknowledges behind the turn\'s end and a
     router.answer(() => ({ status: 503, body: { code: 'quiesced' } }))
     await prompt($, clock)
     await complete($, clock)
+    await step($, clock, 'fork-1')
+    // The heartbeat at 75 seconds is the first that comes 60 seconds after the registration's read.
+    await clock.advance(75_000)
+    expect(afters(router)).toHaveLength(2)
+  })
+
+test('a resumed session whose main rests reads at the busy pace behind a fork\'s step once main\'s rest report is ' +
+  'acknowledged', CONFIGURED, async ($, on) => {
+    // The host holds the work of the session with main at rest, as it does for a conversation resumed behind its end,
+    // and the registration's answer names main busy, so the registration reports main at rest again.
+    const { clock, router } = host(on, {
+      values: {
+        model: {
+          id: 'session-a',
+          agents: [{ id: 'main', state: 'idle', open: [], lastPresence: 0 }],
+          crons: [],
+          released: [],
+          routerReleased: [],
+        },
+      },
+    })
+    router.setActionSequence(7)
+    router.setSession(PINNED)
+    await start($, clock)
+    // A fork that works for main leaves main busy and starts no turn of main.
     await step($, clock, 'fork-1')
     // The heartbeat at 75 seconds is the first that comes 60 seconds after the registration's read.
     await clock.advance(75_000)

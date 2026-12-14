@@ -41,8 +41,9 @@ type Following = {
   /** The main agent's turn ended, and no read has started at a rest report since. */
   turnEnded: boolean
   /**
-   * An acknowledgment found the main agent's own turn running, or the main agent ended a turn. The router holds it
-   * busy from the registration, so until then the session counts as idle for the reads at a heartbeat.
+   * An acknowledgment found the main agent's own turn running, the router acknowledged a rest report of the main agent,
+   * or the main agent ended a turn. The router holds it busy from the registration, so until then the session counts as
+   * idle for the reads at a heartbeat.
    */
   started: boolean
   /** The debug line of a router without the action sequence is written. */
