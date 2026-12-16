@@ -89,8 +89,10 @@ const RESULTS: Record<string, string> = {
 }
 
 const RULES: Record<string, string> = {
+  at_ceiling: 'its account reached the pool\'s weekly ceiling',
   drain: 'its account is winding down',
   expired: 'the earlier pin had expired',
+  fable_reserved: 'its account keeps its 7-day room for Fable',
   overage: 'its account ran into overage',
   return_to_plan: 'it returned to plan quota',
   shed: 'a shedding round moved it',

@@ -12,6 +12,9 @@ release's tag holds it, since the tag stays published.
   `at_ceiling`, which the releases up to 0.2.2 pass on to the model with no explanation. It also says that work an
   account is closed to lands on another account or is refused with `429` `accounts_protected`. Its other sentences are
   shorter and state what they stated.
+- The transcript line of a moved pin reads `its account reached the pool's weekly ceiling` or `its account keeps its
+  7-day room for Fable` for a move off an account at a line, where the releases up to 0.2.2 show the router's word,
+  `at ceiling` or `fable reserved`.
 
 ## 0.2.2
 
