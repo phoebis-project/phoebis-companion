@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.3
 
 - The allowance tool's description explains an account's `fable_line` and the window words `fable_reserved` and
   `at_ceiling`, which the releases up to 0.2.2 pass on to the model with no explanation. It also says that work an
