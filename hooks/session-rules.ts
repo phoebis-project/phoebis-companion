@@ -105,8 +105,9 @@ const SHOWN: Record<Topic, Section['id'][]> = {
   runway: ['runway', 'bind'],
 }
 
-// `spent` also holds a probe on an account at a line, whose window is not spent, so it reads as the router's Keepalive
-// page labels it. Each other reason, `idle_limit` and `parked_limit` among them, reads as its words.
+// `spent` also holds a probe on an account at the pool's weekly ceiling or one that keeps its 7-day room for Fable,
+// whose window is not spent, so it reads as the router's Keepalive page labels it. A reason with no entry, `idle_limit`
+// and `parked_limit` among them, reads as its words.
 const STOPS: Record<string, string> = { horizon: 'wake horizon', spent: 'no allowance left' }
 
 const TITLES: Record<Topic, string> = { all: 'Session', cache: 'Cache', runway: 'Runway' }
