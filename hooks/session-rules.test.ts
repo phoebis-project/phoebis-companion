@@ -250,6 +250,8 @@ test('a plan that stopped reads stopped at, with the newest probe sent', () => {
   expect(rowOf(working, 'last probe', NOW)).toEqual({ label: 'last probe', value: '16:48', note: 'planned' })
   const lapsed = { ...LAPSED_SESSION, cache: { ...LAPSED_SESSION.cache, last_probe_at: iso(11, 29, 11, 7) } }
   expect(rowOf(lapsed, 'stopped at', NOW)?.value).toBe('idle limit')
+  const held = { ...lapsed, cache: { ...lapsed.cache, stop: { ...lapsed.cache.stop, reason: 'spent' } } }
+  expect(rowOf(held, 'stopped at', NOW)?.value).toBe('no allowance left')
   expect(rowOf(lapsed, 'last probe', NOW)).toEqual({ label: 'last probe', value: '11-29 11:07' })
 })
 
