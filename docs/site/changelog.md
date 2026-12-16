@@ -13,10 +13,10 @@ release's tag holds it, since the tag stays published.
   account is closed to lands on another account or is refused with `429` `accounts_protected`. Its other sentences are
   shorter and state what they stated.
 - The transcript line of a moved pin reads `its account reached the pool's weekly ceiling` or `its account keeps its
-  7-day room for Fable` for a move off an account at a line, where the releases up to 0.2.2 show the router's word,
-  `at ceiling` or `fable reserved`.
+  7-day room for Fable`, where the releases up to 0.2.2 show the router's word, `at ceiling` or `fable reserved`.
 - The Cache section of the session line's dialog reads `no allowance left` for a probe that the keepalive holds on a
-  spent window, on a seat at its spend cap or on an account at a line, where the releases up to 0.2.2 read `spent`.
+  spent window, on a seat at its spend cap, on an account at the pool's weekly ceiling or on one that keeps its 7-day
+  room for Fable, where the releases up to 0.2.2 read `spent`.
 
 ## 0.2.2
 
