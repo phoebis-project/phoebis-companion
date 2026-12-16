@@ -47,11 +47,11 @@ because the window resets or the subscription ends first.
 
 `fable_line` is the share of the 7-day window that the account keeps for Fable on a pool whose `protect_fable_allowance`
 is `steer` or `refuse` ([The ceiling line and the Fable
-line](../router/routing.md#the-ceiling-line-and-the-fable-line)). The account stands at the Fable line while its 7-day
-room, 1 less the `utilization` of `seven_day`, reads under that figure. `fable_line` reads `null` on a pool at `off`,
-for an API-key account and a usage-based seat, for an account with no Fable reading and under a cost model with no week
-factor for the Fable week. A router that does not answer the member leaves `fable_line` out of each account, and no
-window of its answer reads `fable_reserved` or `at_ceiling`.
+line](../router/routing.md#the-ceiling-line-and-the-fable-line)). The account stands at the Fable line while the
+`utilization` of `seven_day` reads under 1.0 and its 7-day room, 1 less that `utilization`, reads under that figure.
+`fable_line` reads `null` on a pool at `off`, for an API-key account and a usage-based seat, for an account with no
+Fable reading and under a cost model with no week factor for the Fable week. A router that does not answer the member
+leaves `fable_line` out of each account, and no window of its answer reads `fable_reserved` or `at_ceiling`.
 
 `pins` holds one entry per pin of this session under the key: the `agent` (`main`, a subagent's id or a teammate's
 address), the `model`, the `account` by its pseudonym, when the pin was placed and last used, `warm` and `warm_until`
