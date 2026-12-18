@@ -11,7 +11,7 @@ export type Bind = { class: string; cause: string | null; block_type: string | n
 
 /** The members of a read with a pin that the line and the dialog show. */
 export type SessionFacts = {
-  pin: { account: string; funding: string; tier: string; slow_down: { factor: number } | null;
+  pin: { account: string; funding: string; tier: string | null; slow_down: { factor: number } | null;
     hold: { until: string } | null; agents: number; agents_elsewhere: number } &
     ({ state: 'lapsed'; placed_at: null } | { state: 'live'; placed_at: string })
   cache: { cold_at: string; next_probe_at: string | null; last_probe_at: string | null;
@@ -449,7 +449,7 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
   sections.push({ id: 'cache', title: 'Cache', rows: cacheRows })
   const until = heldUntil(pin, now)
   const pinRows: Row[] = [
-    { label: 'account', value: pin.account, note: `${pin.funding}, ${pin.tier}` },
+    { label: 'account', value: pin.account, note: pin.tier === null ? pin.funding : `${pin.funding}, ${pin.tier}` },
     { label: 'placed', value: pin.state === 'lapsed' ? 'lapsed' : timeOf(pin.placed_at, now) },
     ...(until === undefined ? [] : [{ label: 'held until', value: clockTime(until, now), color: 'warning' as const }]),
     { label: 'slow-down', value: pin.slow_down === null ? 'none' : `factor ${pin.slow_down.factor}` },

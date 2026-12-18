@@ -12,6 +12,8 @@ release's tag holds it, since the tag stays published.
   for the reset of a window, and the dialog's first line shows the companion mark while the line shows it. The releases
   up to 0.2.3 show both on the line alone, so the dialog that a press on the `+<n>` of a narrow band opens names
   neither.
+- The note of the row `account` in the Pin section of the session line's dialog reads the account's funding alone for an
+  account that the router names no tier for, as an API-key account. The releases up to 0.2.3 print `null` as its tier.
 
 ## 0.2.3
 

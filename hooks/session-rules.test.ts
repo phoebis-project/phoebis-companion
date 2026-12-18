@@ -298,6 +298,12 @@ test('a hold shows held until behind placed until the clock reaches its until', 
   ])
 })
 
+test('the note of the account leaves out a tier that the router does not name', () => {
+  expect(rowOf(SAMPLE_SESSION, 'account')?.note).toBe('plan, default_claude_max_20x')
+  const keyed = { ...SAMPLE_SESSION, pin: { ...SAMPLE_SESSION.pin, funding: 'api_key', tier: null } }
+  expect(rowOf(keyed, 'account')?.note).toBe('api_key')
+})
+
 test('a cell that does not fit is cut with an ellipsis, and a value keeps a blank ahead of its note', () => {
   // The label takes 16 cells with its indent, the value 14 and the note 20, so the row fills 50.
   const agents = { label: 'agents', value: '5', note: '2 on another account' }

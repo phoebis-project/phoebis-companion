@@ -159,7 +159,7 @@ Pin
 
 | Row | Value | Note |
 | --- | --- | --- |
-| `account` | The account's pseudonym | `<funding>, <tier>` |
+| `account` | The account's pseudonym | `<funding>, <tier>`, or `<funding>` alone where the router names no tier, as for an API-key account |
 | `placed` | The instant of the pin's placement, or `lapsed` for a lapsed pin | None |
 | `held until` | The clock time until which the router holds a request of the pin for the reset of a window, in the warning color. The row shows while that instant lies ahead, as the hold mark does | None |
 | `slow-down` | `factor <factor>`, or `none` | None |
