@@ -78,7 +78,11 @@ dialog with each section. The cache chip and the runway chip stay at each width.
 
 ## The dialog
 
-A press on a chip opens a dialog of 72 columns, which Escape closes. The topic depends on the chip:
+A press on a chip opens a dialog, which Escape closes. The mod asks the client for a dialog 72 columns wide. Claude Code
+2.1.346 seats the dialog in a dock beside the transcript in its fullscreen layout on a terminal of 110 columns or more,
+and above the prompt otherwise. It docks the dialog at no more than 45 % of the terminal's columns, so below 163
+terminal columns a docked dialog is narrower and cuts its cells with `…`. Claude Code 2.1.299 docks the dialog as wide
+as asked. The topic depends on the chip:
 
 | Pressed chip | Title | Sections |
 | --- | --- | --- |
@@ -86,13 +90,16 @@ A press on a chip opens a dialog of 72 columns, which Escape closes. The topic d
 | Runway | `Runway` | Runway, then Bind while the pin is bound |
 | A mark or `+<n>` | `Session` | Runway, Bind while the pin is bound, Cache and Pin |
 
+Claude Code shows the title as the dialog's tab while another pane is open, and draws no title for a lone dialog.
+
 A dialog on one topic ends with the button `All detail`, which opens each section, and a press on another chip replaces
 the content of the open dialog. The dialog opens at once with the figures of the last read, whose instant its first line
 names. While the companion mark shows, the first line carries it too, behind a dim `·` in the error color, as in
 `read at 14:07 · companion: no answer from the router`. Where that read is more than 10 seconds old, the open starts a
-read, and the dialog draws the answer when it lands. The client gives the dialog the keyboard only while the prompt has
-the keys over an empty composer, so over text in the composer, or from a chip that the person holds by keyboard, the
-dialog opens without it.
+read, and the dialog draws the answer when it lands. A dialog seated above the prompt keeps the height of its open: the
+arrow keys scroll to the rows that a later read adds, and a press on its chip opens the dialog taller (checked on Claude
+Code 2.1.346). The client gives the dialog the keyboard only while the prompt has the keys over an empty composer, so
+over text in the composer, or from a chip that the person holds by keyboard, the dialog opens without it.
 
 The body is a table of label, value and note with no sentence in a row. A cell that does not fit is cut with `…`, so no
 row wraps. With each section, for a pin under a bind of the class `hold` on an account in a slow-down, it reads:
