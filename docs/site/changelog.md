@@ -16,8 +16,8 @@ release's tag holds it, since the tag stays published.
   account that the router names no tier for, as an API-key account. The releases up to 0.2.3 print `null` as its tier.
 - The allowance tool's description says that a pin's runway reads 0 on the window that closes its account to it where
   the router would move the pin or refuse its next request, and that a window's `fits` and runway read its ceiling
-  alone. Release 0.2.3 says that each runway reads no `fable_line`. Its other sentences are shorter and state what they
-  stated.
+  alone. Release 0.2.3 says that each runway reads no `fable_line`. The description's other sentences are shorter and
+  state what they stated.
 
 ## 0.2.3
 
