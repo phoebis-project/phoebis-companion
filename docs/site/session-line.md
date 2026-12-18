@@ -42,13 +42,18 @@ min`. The cold instant shows as a span, since a pool's idle limit can put it day
 minutes in the client's local time, led by the month and the day where the instant is on another day, as in `12-01
 02:40`.
 
-**The runway.** A runway is the time until a plan window of an account reaches the pool's ceiling at the current burn.
-The chip shows the session's runway, which is the longest of the pin's runway on its own account and its runway after
-one move to each other account that can take the pin. `runway unbounded` says that nothing bounds it, and `runway none`
-that no time is left. A bind of the class `hold` cuts the session's runway to the own account's, because that pin stays
-on its account, and a bind of the class `release` cuts nothing ([The allowance tool](allowance-tool.md) describes a
-bind). The accounts burn at the same time, so the session's runway is no sum of their runways. The first rule that
-applies paints the chip:
+**The runway.** A runway is the time until a plan window of an account reaches the pool's ceiling at the current burn,
+and none where a line of the pool ([The ceiling line and the Fable
+line](../router/routing.md#the-ceiling-line-and-the-fable-line)) closes the account to the session's next request and
+the router would not serve that request there. So the pin's runway on its own account reads none where the router would
+move the pin or refuse the request, a move to an account that a line closes reads none, and the runways of a lapsed pin
+follow the placement of its next request ([The session route](../router/relay.md#the-session-route)). A router up to
+release 0.4.1 answers the runway to the ceiling at a line. The chip shows the session's runway, which is the longest of
+the pin's runway on its own account and its runway after one move to each other account that can take the pin.
+`runway unbounded` says that nothing bounds it, and `runway none` that no time is left. A bind of the class `hold` cuts
+the session's runway to the own account's, because that pin stays on its account, and a bind of the class `release` cuts
+nothing ([The allowance tool](allowance-tool.md) describes a bind). The accounts burn at the same time, so the session's
+runway is no sum of their runways. The first rule that applies paints the chip:
 
 1. The error color where the runway is none.
 2. The warning color where it is shorter than 30 minutes.
@@ -139,8 +144,8 @@ Pin
 | Row | Value | Note |
 | --- | --- | --- |
 | `session` | The session's runway, painted as the chip | `best of own account and one move`, or `own account only (bound)` under a bind of the class `hold` |
-| `own account` | The pin's runway on its own account, or `none` where that account is no longer eligible for the pin | `<window> at <share> %, ceiling <ceiling> %` where a window binds the pin, or `the account is no longer eligible` |
-| `after a move` | The longest runway after a move, or `closed` under a bind of the class `hold`, or `none` with no other account | `<n> accounts: <each runway, longest first>`, or `no other account` |
+| `own account` | The pin's runway on its own account, or `none` where that account is no longer eligible for the pin. `none` beside a window whose share stands under its ceiling can mean that a line closes the account to the pin's next request, or that the runway ran out since the read | `<window> at <share> %, ceiling <ceiling> %` where a window binds the pin, or `the account is no longer eligible` |
+| `after a move` | The longest runway after a move, or `closed` under a bind of the class `hold`, or `none` with no other account | `<n> accounts: <each runway, longest first>`, where an account that a line closes to a live pin reads `none`, or `no other account` |
 | `window reset` | The reset of the window that binds the pin. The row shows only where a window binds the pin and the router names its reset | None |
 
 **Bind.** The section shows only while the pin is bound.

@@ -15,44 +15,44 @@ const CACHE_MS = 10_000
 const WAIT_MS = 3_000
 
 const DESCRIPTION = [
-  'Reads what this session\'s router key has left in its Phoebis Router pool: the pool\'s pinning mode and strategy, ' +
-  'the active accounts under pseudonyms with their plan windows and spend, and this session\'s pins. Takes no input ' +
-  'and answers the router\'s JSON body as text, at most ten seconds old.',
-  'The body: `protocol` (1), `now` (the router\'s clock, RFC 3339), `pool` with `pinning` and `strategy`, then ' +
-  '`accounts` and `pins`. Each account: `id` (an eight-character pseudonym, stable on one router and naming no real ' +
-  'account), `funding` (plan, usage_based or api_key), `tier`, `obstacle` (budget, budget_unknown, cooldown, overage ' +
-  'or spent for a hold on the whole account, else null), `slow_down` (the slow-down in force, or null), `fable_line` ' +
-  '(the 7-day room that the account keeps for Fable, or null), `windows` keyed by window id (five_hour, seven_day or ' +
-  'a model\'s own week, empty for an API-key account) and `spend`, one row per spend budget with `period`, ' +
-  '`spent_usd`, `budget_usd` and `period_end`.',
+  'Reads what this session\'s router key has left in its Phoebis Router pool: the active accounts under pseudonyms ' +
+  'with their plan windows and spend, and this session\'s pins. Takes no input and answers the router\'s JSON body ' +
+  'as text, at most ten seconds old.',
+  'The body: `protocol` (1), `now` (the router\'s clock, RFC 3339), `pool` (`pinning`, `strategy`), `accounts` and ' +
+  '`pins`. Each account: `id` (an 8-character pseudonym, stable on one router, naming no real account), `funding` ' +
+  '(plan, usage_based or api_key), `tier`, `obstacle` (budget, budget_unknown, cooldown, overage or spent for a hold ' +
+  'on the whole account, else null), `slow_down` (the slow-down in force, or null), `fable_line` (the 7-day room ' +
+  'kept for Fable, or null), `windows` keyed by window id (five_hour, seven_day or a model\'s own week, empty for an ' +
+  'API-key account) and `spend`, one row per spend budget with `period`, `spent_usd`, `budget_usd` and `period_end`.',
   'Each window: `utilization`, the share used now, from 0 to 1. `burn_per_hour`, the share the account\'s sessions ' +
   'burn in an hour, and `demand_per_hour`, what they would burn with no slow-down. `horizon_at`, the earlier of the ' +
   'window\'s reset and the subscription\'s end. `ceiling`, the share the pool fills the window to: its 5-hour ' +
-  'ceiling on five_hour, its weekly ceiling on the others. `projected_at_horizon`, the predicted share five hours ' +
-  'from now, or at horizon_at where that comes first. `fit`, the word a fresh placement reads on the window: fits (a ' +
-  'fresh session at the pool\'s usual burn stays under the ceiling until that instant), rewrite_only (a request ' +
-  'still lands under the ceiling, and the usual burn after it reaches the ceiling before then), least_bad (at or ' +
-  'over the ceiling), ending (allowance left, the account inside its wind-down), fable_reserved (seven_day whose ' +
-  'room left is down to `fable_line`: closed to models other than Fable), at_ceiling (a weekly window at a ceiling ' +
-  'under 1: closed to work that draws it) or spent (the share at 1 or more, so nothing is left until horizon_at). ' +
+  'ceiling on five_hour, its weekly ceiling on the others. `projected_at_horizon`, the predicted share at horizon_at ' +
+  'or in five hours, whichever is first. `fit`, the word a fresh placement reads on the window: fits (a fresh ' +
+  'session at the pool\'s usual burn stays under the ceiling until that instant), rewrite_only (a request still ' +
+  'lands under the ceiling, and the usual burn after it reaches the ceiling before then), least_bad (at or over the ' +
+  'ceiling), ending (allowance left, the account inside its wind-down), fable_reserved (seven_day whose room left ' +
+  'is down to `fable_line`: closed to models other than Fable), at_ceiling (a weekly window at a ceiling under 1: ' +
+  'closed to work that draws it) or spent (the share at 1 or more, so nothing is left until horizon_at). ' +
   '`runway_minutes`, the whole minutes until the share reaches `ceiling` at the current burn: 0 at or above it, null ' +
   'for unbounded.',
   'Each pin: `agent` (main, a subagent id or a teammate\'s address), `model`, `account` (a pseudonym), `placed_at`, ' +
   '`last_used_at`, `warm` and `warm_until` for its cache entry, `runway_minutes` on the window that binds it ' +
   '(`binding_window`), both null where no window binds the pin, `slow_down` and `bind`. `bind` is null where the pin ' +
   'can move to another account, else its `class` (hold or release) and its `cause`, what started the bind ' +
-  '(container, file, tool_result or web_search, with the block\'s `block_type`). A null `cause` comes from a bind ' +
-  'stored before the router kept causes, and a pin with no `bind` member from a router that answers none.',
+  '(container, file, tool_result or web_search, with the block\'s `block_type`). A null `cause` marks a bind stored ' +
+  'before the router kept causes, and a missing `bind` a router that answers none.',
   'Read it for pace alone. A window whose fit is fits and whose runway is long or null has room for a long run or a ' +
   'fan-out. A short runway on a pin\'s account means the pool is close to its ceiling on that window at the current ' +
   'burn: finish the work before then, wait for the reset at horizon_at, or spread the work out. Work that an account ' +
   'is closed to lands on another account until horizon_at, and where none is open the router can refuse it (429 ' +
-  'accounts_protected). `fits` and each runway read no `fable_line`. The router keeps the final say on placement: ' +
-  'this tool steers no placement, no pin and no shedding round.',
-  'A pin under a hold bind stays on its account: the other accounts\' room does not count for that agent, so its ' +
-  '`runway_minutes` is all it has until the bind ends. A release bind lets the pin move, and a move costs the ' +
-  'conversation its web search or advisor results. A bind ends with the conversation\'s first request that holds ' +
-  'nothing of its class, and a compaction can bring that request.',
+  'accounts_protected). A window\'s `fits` and runway read its ceiling alone. A pin\'s runway reads 0 on the window ' +
+  'that closes its account to it (`binding_window`) where the router would move the pin or refuse its next ' +
+  'request. The router has the final say: this tool steers no placement, no pin and no shedding round.',
+  'A pin under a hold bind stays on its account, so the other accounts\' room does not count and its ' +
+  '`runway_minutes` is all it has until the bind ends. A release bind lets the pin move at the cost of the ' +
+  'conversation\'s web search or advisor results. A bind ends with the conversation\'s first request that holds ' +
+  'nothing of its class, which a compaction can bring.',
   'A call pays before a long autonomous run, before a fan-out of subagents, and after a turn that felt slow. With no ' +
   'router in reach, the answer is an error text naming the failure.',
 ].join('\n\n')

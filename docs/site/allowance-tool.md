@@ -57,7 +57,10 @@ leaves `fable_line` out of each account, and no window of its answer reads `fabl
 address), the `model`, the `account` by its pseudonym, when the pin was placed and last used, `warm` and `warm_until`
 for its cache entry, its `runway_minutes` on the window that binds it (`binding_window`), read by the same rule as a
 window's with the account's subscription end counted only while it lies ahead, its `slow_down` figures and its `bind`.
-`binding_window` and `runway_minutes` read `null` where no window binds the pin.
+`binding_window` and `runway_minutes` read `null` where no window binds the pin. `runway_minutes` reads `0`, with the
+window of the line as `binding_window`, where a line closes the account to the pin's next request and the router would
+move the pin or refuse that request ([The allowance route](../router/relay.md#the-allowance-route)). A router up to
+release 0.4.1 answers the runway to the ceiling there.
 
 A pin's `bind` says whether the pin can move to another account. The router binds a pin to its account while the
 requests of the pin's conversation reference state that the one account holds
@@ -83,12 +86,13 @@ A model reads the answer for pace alone. A window's `fit` says whether new work 
 for a long run or a fan-out. A `null` runway means that nothing burns, that the window resets or the account's
 subscription ends before the share reaches the ceiling, or, for a pin, that no window binds it. A short runway on the
 account a pin names means the pool is close to its ceiling on that window at the current burn, and the model can finish
-its work before then, wait for the reset where `horizon_at` names one, or spread its work out. Where `horizon_at` names
-the account's subscription end, the quota left on the window is lost there. A pin under a bind of the class `hold` stays
-on its account: the room of the other accounts does not count for that agent, so its `runway_minutes` is all it has
-until the bind ends. A pin under a bind of the class `release` can move, and a move costs the conversation its web
-search results or its advisor results, whichever the `block_type` names. The router keeps the final say on placement:
-the tool steers no placement, no pin and no shedding round.
+its work before then, wait for the reset where `horizon_at` names one, or spread its work out. A pin's runway of `0` on
+a `binding_window` whose `fit` reads `fable_reserved` or `at_ceiling` can mean instead that a line closes the account to
+the pin's next request. Where `horizon_at` names the account's subscription end, the quota left on the window is lost
+there. A pin under a bind of the class `hold` stays on its account: the room of the other accounts does not count for
+that agent, so its `runway_minutes` is all it has until the bind ends. A pin under a bind of the class `release` can
+move, and a move costs the conversation its web search results or its advisor results, whichever the `block_type` names.
+The router keeps the final say on placement: the tool steers no placement, no pin and no shedding round.
 
 Work that an account is closed to at a line lands on another account until the window's `horizon_at`. Where no account
 is open to it, the router refuses it with `429` `accounts_protected` ([Refusal
@@ -99,11 +103,12 @@ refuses, whatever the other accounts hold, and serves it at a line that steers. 
 already on a closed account stays there and is served. A model on Fable loses no room to `fable_reserved`, and a fan-out
 on another model does. A window's `fits` and its `runway_minutes` read the window's `ceiling` and no `fable_line`, so
 `seven_day` at a `utilization` of 0.59 beside a `fable_line` of 0.40 can read `fits` with a long runway while the
-account closes to the models other than Fable once its room falls under 0.40. A pin's `runway_minutes` reads the ceiling
-of its window and neither `fable_line` nor the hold of a close, so a pin can show a long or null runway while, with
-`migrate_when_spent` on, the router moves it at its next request or refuses that request: a pin of a model other than
-Fable on an account whose `seven_day` reads `fable_reserved`, and a pin whose model draws a weekly window that reads
-`at_ceiling` with its share within two points under the `ceiling`.
+account closes to the models other than Fable once its room falls under 0.40. A pin's `runway_minutes` reads `0` where,
+with `migrate_when_spent` on, the router would move the pin at its next request or refuse that request: a pin of a model
+other than Fable on an account whose `seven_day` reads `fable_reserved`, and a pin whose model draws a weekly window
+that reads `at_ceiling`, the hold of a close included. Where the router serves the pin in place, as at a line that
+steers with no open account to move to or with `migrate_when_spent` off, the pin's runway stays the runway to the
+ceiling.
 
 The accounts are pseudonymous. An account's `id` is eight lowercase hexadecimal characters, a keyed digest of the
 account's id under a key the router derives from its storage key, so the pseudonym is the same across sessions and
