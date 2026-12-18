@@ -79,8 +79,8 @@ export function installSessionLine(on: On): void {
                 : (
                   <Box>
                     <Text dimColor>{line.text}</Text>
-                    <Text dimColor> · </Text>
-                    <Text color="error">{line.mark}</Text>
+                    <Text dimColor>{line.mark.sep}</Text>
+                    <Text color={line.mark.color}>{line.mark.text}</Text>
                   </Box>
                 )
             case 'title':

@@ -52,7 +52,7 @@ type Section = { id: 'bind' | 'cache' | 'pin' | 'runway'; title: string; rows: R
 export type PaneLine =
   | { kind: 'blank' }
   | { kind: 'button' }
-  | { kind: 'note'; text: string; mark?: string }
+  | { kind: 'note'; text: string; mark?: Chip }
   | { kind: 'row'; row: Row }
   | { kind: 'title'; text: string }
 
@@ -81,6 +81,10 @@ const LEAVING: Chip['key'][] = ['hold', 'slow', 'companion', 'cold']
 const MARKS: Record<Mark, string> = {
   refused: 'companion: refused by the router',
   silent: 'companion: no answer from the router',
+}
+
+function markChip(mark: Mark): Chip {
+  return { key: 'companion', text: MARKS[mark], sep: ' · ', color: 'error' }
 }
 
 const RESULTS: Record<string, string> = {
@@ -285,8 +289,9 @@ function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
 function heldUntil(pin: SessionFacts['pin'], now: number): number | undefined {
   // The router records no end of a hold whose request the client abandoned, so the hold mark and the dialog's row
   // leave at its `until`.
-  const until = pin.hold === null ? undefined : Date.parse(pin.hold.until)
-  return until !== undefined && until > now ? until : undefined
+  if (pin.hold === null) return undefined
+  const until = Date.parse(pin.hold.until)
+  return until > now ? until : undefined
 }
 
 /** The chips of the line. `at` is the route's instant of the read and `now` the corrected clock, both in ms. */
@@ -300,7 +305,7 @@ export function chipsOf(facts: SessionFacts, at: number, now: number, mark: Mark
     ]
     : [{ key: 'cache', text: `cache cold for ${span(now - coldAt)}`, sep: '', color: 'warning' }]
   chips.push(runwayChip(facts.runway, now - at))
-  if (mark !== undefined) chips.push({ key: 'companion', text: MARKS[mark], sep: ' · ', color: 'error' })
+  if (mark !== undefined) chips.push(markChip(mark))
   const until = heldUntil(facts.pin, now)
   if (until !== undefined) {
     chips.push({ key: 'hold', text: `held until ${clockTime(until, now)}`, sep: ' · ', color: 'warning' })
@@ -473,9 +478,12 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
 export function paneLines(
   view: { facts: SessionFacts; at: number; mark: Mark | undefined }, topic: Topic, now: number,
 ): PaneLine[] {
-  const read = `read at ${clockTime(view.at, now)}`
   const lines: PaneLine[] = [
-    view.mark === undefined ? { kind: 'note', text: read } : { kind: 'note', text: read, mark: MARKS[view.mark] },
+    {
+      kind: 'note',
+      text: `read at ${clockTime(view.at, now)}`,
+      mark: view.mark === undefined ? undefined : markChip(view.mark),
+    },
   ]
   for (const section of sectionsOf(view, now)) {
     if (!SHOWN[topic].includes(section.id)) continue
