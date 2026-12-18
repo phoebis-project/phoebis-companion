@@ -9,9 +9,9 @@ release's tag holds it, since the tag stays published.
 ## Unreleased
 
 - The Pin section of the session line's dialog shows the row `held until` while the router holds a request of the pin
-  for the reset of a window, and the dialog's first line shows the companion mark while the line shows it. The releases
-  up to 0.2.3 show both on the line alone, so the dialog that a press on the `+<n>` of a narrow band opens names
-  neither.
+  for the reset of a window, and the dialog's first line shows the companion mark while the mod's last report or its
+  last read of the session route failed. The releases up to 0.2.3 show both on the line alone, so the dialog that a
+  press on the `+<n>` of a narrow band opens names neither.
 - The note of the row `account` in the Pin section of the session line's dialog reads the account's funding alone for an
   account that the router names no tier for, as an API-key account. The releases up to 0.2.3 print `null` as its tier.
 - The allowance tool's description says that a pin's runway reads 0 on the window that closes its account to it where
