@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.4
 
 - The Pin section of the session line's dialog shows the row `held until` while the router holds a request of the pin
   for the reset of a window, and the dialog's first line shows the companion mark while the mod's last report or its
