@@ -52,7 +52,7 @@ type Section = { id: 'bind' | 'cache' | 'pin' | 'runway'; title: string; rows: R
 export type PaneLine =
   | { kind: 'blank' }
   | { kind: 'button' }
-  | { kind: 'note'; text: string }
+  | { kind: 'note'; text: string; mark?: string }
   | { kind: 'row'; row: Row }
   | { kind: 'title'; text: string }
 
@@ -281,6 +281,14 @@ function runwayChip(runway: SessionFacts['runway'], elapsed: number): Chip {
   return { key: 'runway', text: `runway ${value}`, sep: ' · ', ...paint }
 }
 
+/** The instant of the pin's hold while it lies ahead of `now`, the corrected clock. */
+function heldUntil(pin: SessionFacts['pin'], now: number): number | undefined {
+  // The router records no end of a hold whose request the client abandoned, so the hold mark and the dialog's row
+  // leave at its `until`.
+  const until = pin.hold === null ? undefined : Date.parse(pin.hold.until)
+  return until !== undefined && until > now ? until : undefined
+}
+
 /** The chips of the line. `at` is the route's instant of the read and `now` the corrected clock, both in ms. */
 export function chipsOf(facts: SessionFacts, at: number, now: number, mark: Mark | undefined): Chip[] {
   // The chips decide by the corrected clock, since the route's `state` of the cache stays until the next read.
@@ -293,9 +301,8 @@ export function chipsOf(facts: SessionFacts, at: number, now: number, mark: Mark
     : [{ key: 'cache', text: `cache cold for ${span(now - coldAt)}`, sep: '', color: 'warning' }]
   chips.push(runwayChip(facts.runway, now - at))
   if (mark !== undefined) chips.push({ key: 'companion', text: MARKS[mark], sep: ' · ', color: 'error' })
-  // The router records no end of a hold whose request the client abandoned, so the chip leaves at its `until`.
-  const until = facts.pin.hold === null ? undefined : Date.parse(facts.pin.hold.until)
-  if (until !== undefined && until > now) {
+  const until = heldUntil(facts.pin, now)
+  if (until !== undefined) {
     chips.push({ key: 'hold', text: `held until ${clockTime(until, now)}`, sep: ' · ', color: 'warning' })
   }
   if (facts.pin.slow_down !== null) chips.push({ key: 'slow', text: 'slow-down', sep: ' · ', color: 'warning' })
@@ -440,9 +447,11 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
     })
   }
   sections.push({ id: 'cache', title: 'Cache', rows: cacheRows })
+  const until = heldUntil(pin, now)
   const pinRows: Row[] = [
     { label: 'account', value: pin.account, note: `${pin.funding}, ${pin.tier}` },
     { label: 'placed', value: pin.state === 'lapsed' ? 'lapsed' : timeOf(pin.placed_at, now) },
+    ...(until === undefined ? [] : [{ label: 'held until', value: clockTime(until, now), color: 'warning' as const }]),
     { label: 'slow-down', value: pin.slow_down === null ? 'none' : `factor ${pin.slow_down.factor}` },
     {
       label: 'agents',
@@ -461,8 +470,13 @@ function sectionsOf(view: { facts: SessionFacts; at: number }, now: number): Sec
   return sections
 }
 
-export function paneLines(view: { facts: SessionFacts; at: number }, topic: Topic, now: number): PaneLine[] {
-  const lines: PaneLine[] = [{ kind: 'note', text: `read at ${clockTime(view.at, now)}` }]
+export function paneLines(
+  view: { facts: SessionFacts; at: number; mark: Mark | undefined }, topic: Topic, now: number,
+): PaneLine[] {
+  const read = `read at ${clockTime(view.at, now)}`
+  const lines: PaneLine[] = [
+    view.mark === undefined ? { kind: 'note', text: read } : { kind: 'note', text: read, mark: MARKS[view.mark] },
+  ]
   for (const section of sectionsOf(view, now)) {
     if (!SHOWN[topic].includes(section.id)) continue
     lines.push({ kind: 'blank' }, { kind: 'title', text: section.title })

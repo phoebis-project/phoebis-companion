@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { actionLine, cellsOf, chipsOf, factsOf, fit, paneLines, readOf } from './session-rules'
-import type { Action, Chip, Row, SessionFacts, SessionRead } from './session-rules'
+import type { Action, Chip, PaneLine, Row, SessionFacts, SessionRead } from './session-rules'
 import { BOUND_SESSION, LAPSED_SESSION, SAMPLE_SESSION } from './testing'
 
 // A clock time reads local time, so each instant is built from local parts of a day in November or December 2026.
@@ -193,7 +193,7 @@ test('a narrow band loses the hold, the slow-down, the companion mark and then t
 // The topic `all` holds each section, and each label stands in one section alone. The read is at `now`, so no time
 // counts down.
 function rowOf(body: object, label: string, now = READ): Row | undefined {
-  return paneLines({ facts: factsFrom(body), at: now }, 'all', now)
+  return paneLines({ facts: factsFrom(body), at: now, mark: undefined }, 'all', now)
     .flatMap((line) => (line.kind === 'row' ? [line.row] : []))
     .find((row) => row.label === label)
 }
@@ -227,7 +227,7 @@ test('a window whose reset the router does not know shows no row for it', () => 
 
 test('a bind that the router stored without a cause shows no row that it cannot fill', () => {
   const bind = { class: 'hold', cause: null, block_type: null, message_index: null, since: null, request_id: null }
-  const lines = paneLines({ facts: factsFrom({ ...BOUND_SESSION, bind }), at: READ }, 'runway', READ)
+  const lines = paneLines({ facts: factsFrom({ ...BOUND_SESSION, bind }), at: READ, mark: undefined }, 'runway', READ)
   expect(lines.slice(lines.findIndex((line) => line.kind === 'title' && line.text === 'Bind'))).toEqual([
     { kind: 'title', text: 'Bind' },
     { kind: 'row', row: { label: 'class', value: 'hold', note: 'the pin stays on its account' } },
@@ -276,6 +276,26 @@ test('a stop names its limit only where the router knows one', () => {
   const stop = { ...SAMPLE_SESSION.cache.stop, limit_seconds: null }
   expect(rowOf({ ...SAMPLE_SESSION, cache: { ...SAMPLE_SESSION.cache, stop } }, 'stops at'))
     .toEqual({ label: 'stops at', value: 'idle limit' })
+})
+
+test('a hold shows held until behind placed until the clock reaches its until', () => {
+  const hold = { reason: 'reset', until: iso(11, 30, 14, 8) }
+  const pin = { ...SAMPLE_SESSION.pin, placed_at: iso(11, 30, 13, 2), hold }
+  const facts = factsFrom({ ...SAMPLE_SESSION, pin })
+  // The rows of the Pin section from `placed` on, which the topic `all` shows last.
+  const rows = (now: number): PaneLine[] => {
+    const lines = paneLines({ facts, at: NOW, mark: undefined }, 'all', now)
+    return lines.slice(lines.findIndex((line) => line.kind === 'row' && line.row.label === 'placed'))
+  }
+  expect(rows(local(11, 30, 14, 7)).slice(0, 3)).toEqual([
+    { kind: 'row', row: { label: 'placed', value: '13:02' } },
+    { kind: 'row', row: { label: 'held until', value: '14:08', color: 'warning' } },
+    { kind: 'row', row: { label: 'slow-down', value: 'none' } },
+  ])
+  expect(rows(local(11, 30, 14, 8)).slice(0, 2)).toEqual([
+    { kind: 'row', row: { label: 'placed', value: '13:02' } },
+    { kind: 'row', row: { label: 'slow-down', value: 'none' } },
+  ])
 })
 
 test('a cell that does not fit is cut with an ellipsis, and a value keeps a blank ahead of its note', () => {

@@ -88,9 +88,11 @@ A press on a chip opens a dialog of 72 columns, which Escape closes. The topic d
 
 A dialog on one topic ends with the button `All detail`, which opens each section, and a press on another chip replaces
 the content of the open dialog. The dialog opens at once with the figures of the last read, whose instant its first line
-names. Where that read is more than 10 seconds old, the open starts a read, and the dialog draws the answer when it
-lands. The client gives the dialog the keyboard only while the prompt has the keys over an empty composer, so over text
-in the composer, or from a chip that the person holds by keyboard, the dialog opens without it.
+names. While the companion mark shows, the first line carries it too, behind a dim `·` in the error color, as in
+`read at 14:07 · companion: no answer from the router`. Where that read is more than 10 seconds old, the open starts a
+read, and the dialog draws the answer when it lands. The client gives the dialog the keyboard only while the prompt has
+the keys over an empty composer, so over text in the composer, or from a chip that the person holds by keyboard, the
+dialog opens without it.
 
 The body is a table of label, value and note with no sentence in a row. A cell that does not fit is cut with `…`, so no
 row wraps. With each section, for a pin under a bind of the class `hold` on an account in a slow-down, it reads:
@@ -159,6 +161,7 @@ Pin
 | --- | --- | --- |
 | `account` | The account's pseudonym | `<funding>, <tier>` |
 | `placed` | The instant of the pin's placement, or `lapsed` for a lapsed pin | None |
+| `held until` | The clock time until which the router holds a request of the pin for the reset of a window, in the warning color. The row shows while that instant lies ahead, as the hold mark does | None |
 | `slow-down` | `factor <factor>`, or `none` | None |
 | `agents` | The count of the session's agents that hold a pin | `<n> on another account`, where n is above 0 |
 | `last request` | The share of the last request's prompt that the cache served. The row is left out where the router holds no such request | `of the prompt read from the cache` |

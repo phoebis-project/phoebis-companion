@@ -6,6 +6,13 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
+## Unreleased
+
+- The Pin section of the session line's dialog shows the row `held until` while the router holds a request of the pin
+  for the reset of a window, and the dialog's first line shows the companion mark while the line shows it. The releases
+  up to 0.2.3 show both on the line alone, so the dialog that a press on the `+<n>` of a narrow band opens names
+  neither.
+
 ## 0.2.3
 
 - The allowance tool's description explains an account's `fable_line` and the window words `fable_reserved` and

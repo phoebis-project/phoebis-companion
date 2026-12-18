@@ -74,7 +74,15 @@ export function installSessionLine(on: On): void {
             case 'button':
               return <Button key="all" label="All detail" onPress={() => open($, 'all')} />
             case 'note':
-              return <Text dimColor>{line.text}</Text>
+              return line.mark === undefined
+                ? <Text dimColor>{line.text}</Text>
+                : (
+                  <Box>
+                    <Text dimColor>{line.text}</Text>
+                    <Text dimColor> · </Text>
+                    <Text color="error">{line.mark}</Text>
+                  </Box>
+                )
             case 'title':
               return <Text bold>{line.text}</Text>
             case 'row': {

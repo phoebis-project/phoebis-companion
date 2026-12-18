@@ -318,6 +318,26 @@ test('the pane draws the topic of its title, and All detail opens each section',
   expect(await pane.find({ type: 'Button', key: 'all' })).toBeUndefined()
 })
 
+test('the pane\'s first line carries the mark of a failed read, and a good read takes it down', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    await start($, clock)
+    const pane = await mountPane($, 'Runway')
+    router.answerSession(() => ({ status: 503 }))
+    router.setSession({ ...STANDING, action_sequence: 8 })
+    router.setActionSequence(8)
+    await prompt($, clock)
+    const marked = await cells(pane)
+    expect(marked[0]).toStartWith('read at ')
+    expect(marked.slice(1, 3)).toEqual(['·', NO_ANSWER])
+    // The acknowledgment of the turn's end reads the standing session.
+    await complete($, clock)
+    const cleared = await cells(pane)
+    expect(cleared[0]).toStartWith('read at ')
+    // The blank line that stands ahead of the first section.
+    expect(cleared[1]).toBe('')
+  })
+
 test('an open reads the route where the last read is more than 10 seconds back', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   await start($, clock)
