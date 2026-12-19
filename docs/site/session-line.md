@@ -101,10 +101,12 @@ A dialog on one topic ends with the button `All detail`, which opens each sectio
 the content of the open dialog. The dialog opens at once with the figures of the last read, whose instant its first line
 names. While the companion mark shows, the first line carries it too, behind a dim `·` in the error color, as in
 `read at 14:07 · companion: no answer from the router`. Where that read is more than 10 seconds old, the open starts a
-read, and the dialog draws the answer when it lands. A dialog seated above the prompt keeps the height of its open: the
-arrow keys scroll to the rows that a later read adds, and a press on its chip opens the dialog taller (checked on Claude
-Code 2.1.346). The client gives the dialog the keyboard only while the prompt has the keys over an empty composer, so
-over text in the composer, or from a chip that the person holds by keyboard, the dialog opens without it.
+read, and the dialog draws the answer when it lands. Behind a report that the router refused, the open starts no read
+until the next acknowledgment of a report, and the dialog shows the figures of the last read. A dialog seated above the
+prompt keeps the height of its open: the arrow keys scroll to the rows that a later read adds, and a press on its chip
+opens the dialog taller (checked on Claude Code 2.1.346). The client gives the dialog the keyboard only while the prompt
+has the keys over an empty composer, so over text in the composer, or from a chip that the person holds by keyboard, the
+dialog opens without it.
 
 The body is a table of label, value and note with no sentence in a row. A cell that does not fit is cut with `…`, so no
 row wraps. With each section, for a pin under a bind of the class `hold` on an account in a slow-down, it reads:
