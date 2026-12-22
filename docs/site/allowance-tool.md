@@ -2,11 +2,13 @@
 
 The mod declares one tool, `allowance`, which takes no input and sits in the prompt's tool list, so the model sees it
 from its first turn and calls it as `mcp__phoebis-companion__allowance`. A call answers the router's JSON body as text,
-from a cache of ten seconds or a fresh read of the allowance route, so a model that calls twice inside ten seconds reads
-one answer and the router sees one request. A read that fails answers a short text naming the failure, marked as an
-error for the model and never thrown, and only a body that is the allowance is cached. The tool's description tells the
-model what the answer holds and when a call pays: before a long autonomous run, before a fan-out of subagents, and after
-a turn that felt slow. It proposes no model or effort change and names no account by anything but its pseudonym.
+from a cache or from a fresh read of the allowance route. The start check or an earlier call in the same session fills
+the cache, and a call that comes less than ten seconds after the start of that read answers the kept body and costs no
+request. A call that starts while a read is out sends a request of its own. A read that fails answers a short text
+naming the failure, marked as an error for the model and never thrown, and only a body that is the allowance is cached.
+The tool's description tells the model what the answer holds and when a call pays: before a long autonomous run, before
+a fan-out of subagents, and after a turn that felt slow. It proposes no model or effort change and names no account by
+anything but its pseudonym.
 
 The answer is the key's pool as the router reads it at that instant. The protocol page lists every field with its type
 ([The companion routes](../router/relay.md#the-companion-routes)). This page says what the model learns from each part.
