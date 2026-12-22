@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock, Mounted, MountTarget } from 'claude-code/testing'
 import type { On, PaneOpenArgs } from 'claude-code'
 import { BOUND_SESSION, fakeRouter, SAMPLE_SESSION } from './testing'
@@ -283,16 +283,24 @@ test('a registration that another live instance holds raises the mark', CONFIGUR
   expect(await shown(band)).not.toContain(REFUSED)
 })
 
-test('a heartbeat answered 409 with no code raises the mark until an acknowledgment', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on)
-  await start($, clock)
-  const band = await mount($)
-  router.answer(() => ({ status: 409 }))
-  await clock.advance(25_000)
-  expect(await shown(band)).toContain(REFUSED)
-  // The retry under the backoff goes out one second later.
-  await clock.advance(1000)
-  expect(await shown(band)).not.toContain(REFUSED)
+describe('a heartbeat that something in front of the router refuses raises the mark until an acknowledgment', () => {
+  const answers = [
+    ['a 403', 403],
+    ['a 409 with no code', 409],
+  ] as const
+  for (const [name, status] of answers) {
+    test(name, CONFIGURED, async ($, on) => {
+      const { clock, router } = host(on)
+      await start($, clock)
+      const band = await mount($)
+      router.answer(() => ({ status }))
+      await clock.advance(25_000)
+      expect(await shown(band)).toContain(REFUSED)
+      // The retry under the backoff goes out one second later.
+      await clock.advance(1000)
+      expect(await shown(band)).not.toContain(REFUSED)
+    })
+  }
 })
 
 // The session route's answer for a bound pin at the sequence 7, with no action behind the cursor.

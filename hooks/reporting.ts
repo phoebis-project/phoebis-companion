@@ -224,7 +224,7 @@ let startRefusal: unknown
 let session: SessionRecord | undefined
 const queue: Queue = { reports: [], lifecycle: { attempt: 0 }, facts: { attempt: 0 }, deferred: new Map() }
 let timer: Timer | undefined
-type RefusalHandler = (status: number, under: Settings) => void
+type RefusalHandler = (under: Settings) => void
 
 // The start hook holds the settings the allowance tool reads under, so it decides what a refusal does to them.
 let onRefused: RefusalHandler = () => undefined
@@ -1288,13 +1288,12 @@ async function pump($: EngineInterface): Promise<void> {
     // A /clear or a /resume replaced the session while the request was out, so the answer speaks for a session
     // the mod no longer reports. A start that cleared the settings or set other values meanwhile abandoned the report
     // with them, so its answer restores, schedules or refuses nothing, while a start with the same values, such as a
-    // reload, keeps it. A 401 or 403 under such a start answers a request sent under the settings the start replaced,
-    // so the refusal drops and the registration the start queued asks again. The registration a later start queues
+    // reload, keeps it. A 401 under such a start answers a request sent under the settings the start replaced, so the
+    // refusal drops and the registration the start queued asks again. The registration a later start queues
     // with its own settings schedules the heartbeat again.
     const still = reporting()
     const kept = sameReporting(still, record, config)
-    const stale = still?.config !== config && response !== undefined &&
-      (response.status === 401 || response.status === 403)
+    const stale = still?.config !== config && response?.status === 401
     if (kept && !stale) settle($, config, record, report, response, now, listed)
   } catch {
     return
@@ -1425,7 +1424,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     }, () => void pump($))
     return
   }
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     // A refused report stops every session of the process until a later start's check no longer refuses the key,
     // since a retry would only fill the router's log.
     clearSettings()
@@ -1433,7 +1432,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     timer?.cancel()
     // The handler runs ahead of the line: a log call that throws would otherwise leave the allowance tool reading
     // under a key the router refused.
-    onRefused(response.status, config)
+    onRefused(config)
     reportFailed($, 'refused')
     say($, `a report was refused with status ${response.status}, so this process reports nothing until a ` +
       'start\'s check no longer refuses the key', { to: 'debug' })
@@ -1442,11 +1441,13 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   const refusal = answerOf(response.text)
   const byRouter = refusal.code !== undefined && ROUTER_CODES.has(refusal.code)
   const renewsLease = report.event === 'session_start' || report.event === 'heartbeat'
-  if (renewsLease && !byRouter) {
-    // An answer with no router code comes from something in front of the router. The acknowledgment of these two
-    // reports alone arms the next heartbeat, so a dropped one would let the lease lapse.
+  if (response.status === 403 || (renewsLease && !byRouter)) {
+    // The router answers this route no 403 of its own, so a 403 comes from something in front of the router, as an
+    // answer with no router code does. It refuses the request and not the key, so a report of each kind goes out again.
+    // Behind another status with no router code a registration and a heartbeat alone do, since their acknowledgment
+    // alone arms the next heartbeat and a dropped one would let the lease lapse.
     queue.reports = restore(queue.reports, report)
-    delay($, queue.lifecycle, now)
+    delay($, isFacts(report) ? queue.facts : queue.lifecycle, now)
     reportFailed($, 'refused')
     return
   }

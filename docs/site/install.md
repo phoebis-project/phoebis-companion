@@ -82,12 +82,12 @@ the mod sends each report as it does with the option on, and its registration te
 session, so the router warms no cache for it. The option needs Session reports on. The backoff, the heartbeat interval,
 the list limit, the presence throttle, the request limit, the start check's wait, the tool's cache and the write limit
 are constants, and the mod has no other setting. A report that did not get through, for a transport failure, a 5xx, a
-429 with which the router refuses it for a limit of its own, no answer within the request limit of 10 seconds or a 2xx
-answer that does not name the report's session and its sequence, goes out again along a fixed backoff. So does a
-registration or a heartbeat whose answer carries no code of the router, except behind a 401 or a 403, which stops the
-reports. A heartbeat goes out at a share of the remaining lease, within fixed bounds, and both figures are on [The
-relay](../router/relay.md#the-companion-protocol). A presence report goes out at most once a minute
-([Presence](reports.md#presence)).
+403, which something in front of the router gives, a 429 with which the router refuses it for a limit of its own, no
+answer within the request limit of 10 seconds or a 2xx answer that does not name the report's session and its sequence,
+goes out again along a fixed backoff. So does a registration or a heartbeat whose answer carries no code of the router,
+except behind a 401, which stops the reports. A heartbeat goes out at a share of the remaining lease, within fixed
+bounds, and both figures are on [The relay](../router/relay.md#the-companion-protocol). A presence report goes out at
+most once a minute ([Presence](reports.md#presence)).
 
 With Session title reports on, the mod reports the title a `/rename` gave the session, for the console's [Sessions
 view](../router/console.md#sessions). The option needs Session reports on. Turned off, it clears the title it reported

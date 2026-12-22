@@ -883,36 +883,51 @@ test('the key appears in the Authorization header and nowhere else', CONFIGURED,
   expect(JSON.stringify(router.logs)).not.toContain(KEY)
 })
 
-describe('a refused report stops the reporting until a start\'s check no longer refuses the key, with one debug ' +
-  'line naming the status', () => {
-  // The router answers this route no 403 of its own, so the 403 body is one a proxy in front of it answers.
-  const refusals = [
-    [401, 'authentication_error', 'the presented key is not valid'],
-    [403, 'permission_error', 'the request is not allowed'],
-  ] as const
-  for (const [status, type, message] of refusals) {
-    test(`${status} ${type}`, CONFIGURED, async ($, on) => {
-      const { clock, router } = host(on)
-      router.answer(() => ({
-        status,
-        body: { type: 'error', error: { type, message }, request_id: 'req-1' },
-      }))
-      await start($, clock)
-      await prompt($, clock)
-      await clock.advance(60000)
-      router.setId('session-b')
-      await prompt($, clock)
-      await clock.advance(60000)
-      await end($, clock, 'other', 'session-b')
-      expect(events(router)).toEqual(['session_start'])
-      expect(router.logs).toHaveLength(1)
-      const line = nth(router.logs, 0)
-      expect(line.to).toBe('debug')
-      expect(line.text).toContain(String(status))
-      expect(line.text).not.toContain(KEY)
-    })
-  }
+test('a report refused with 401 stops the reporting until a start\'s check no longer refuses the key, with one debug ' +
+  'line naming the status', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.answer(() => ({
+    status: 401,
+    body: {
+      type: 'error',
+      error: { type: 'authentication_error', message: 'the presented key is not valid' },
+      request_id: 'req-1',
+    },
+  }))
+  await start($, clock)
+  await prompt($, clock)
+  await clock.advance(60000)
+  router.setId('session-b')
+  await prompt($, clock)
+  await clock.advance(60000)
+  await end($, clock, 'other', 'session-b')
+  expect(events(router)).toEqual(['session_start'])
+  expect(router.logs).toHaveLength(1)
+  const line = nth(router.logs, 0)
+  expect(line.to).toBe('debug')
+  expect(line.text).toContain('401')
+  expect(line.text).not.toContain(KEY)
 })
+
+test('a registration answered 403 goes out again under the backoff and the reports go on', CONFIGURED,
+  async ($, on) => {
+    const { clock, router } = host(on)
+    // The router answers this route no 403 of its own, so the body is one a proxy in front of it answers.
+    router.answer(() => ({
+      status: 403,
+      body: {
+        type: 'error',
+        error: { type: 'permission_error', message: 'the request is not allowed' },
+        request_id: 'req-1',
+      },
+    }))
+    await start($, clock)
+    await clock.advance(1000)
+    expect(events(router)).toEqual(['session_start', 'session_start'])
+    expect(router.times).toEqual([T0, T0 + 1000])
+    await prompt($, clock)
+    expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
+  })
 
 test('a report on the wire at a key change does not refuse the new key', CONFIGURED, async ($, on) => {
   const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1']])
@@ -952,24 +967,36 @@ test('a report on the wire at a start with the same values is settled', CONFIGUR
   expect(events(router).slice(2)).toEqual(['session_start', 'activity'])
 })
 
-describe('a refusal that lands after a start with the same values does not silence the session', () => {
-  for (const status of [401, 403] as const) {
-    test(String(status), CONFIGURED, async ($, on) => {
-      const { clock, router } = host(on)
-      await start($, clock)
-      // The prompt's refusal is held a second, so it lands after a reload's start installed the same values again.
-      router.answer(async () => {
-        await clock.sleep(1000)
-        return { status }
-      })
-      await prompt($, clock)
-      expect(events(router)).toEqual(['session_start', 'activity'])
-      await start($, clock)
-      // Past the hold, and short of the heartbeat the registration's answer schedules.
-      await clock.advance(5000)
-      expect(events(router).slice(2)).toEqual(['session_start'])
-    })
-  }
+test('a 401 that lands after a start with the same values does not silence the session', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  // The prompt's refusal is held a second, so it lands after a reload's start installed the same values again.
+  router.answer(async () => {
+    await clock.sleep(1000)
+    return { status: 401 }
+  })
+  await prompt($, clock)
+  expect(events(router)).toEqual(['session_start', 'activity'])
+  await start($, clock)
+  // Past the hold, and short of the heartbeat the registration's answer schedules.
+  await clock.advance(5000)
+  expect(events(router).slice(2)).toEqual(['session_start'])
+})
+
+test('a report answered 403 after a start with the same values goes out again', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  // The prompt's refusal is held a second, so it lands after a reload's start installed the same values again.
+  router.answer(async () => {
+    await clock.sleep(1000)
+    return { status: 403 }
+  })
+  await prompt($, clock)
+  expect(events(router)).toEqual(['session_start', 'activity'])
+  await start($, clock)
+  // Past the hold and the one-second backoff, and short of the heartbeat the registration's answer schedules.
+  await clock.advance(5000)
+  expect(events(router).slice(2)).toEqual(['session_start', 'activity'])
 })
 
 test('a prompt whose chain finishes while the settings are cleared queues nothing for the next start', CONFIGURED,

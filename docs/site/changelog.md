@@ -11,6 +11,8 @@ release's tag holds it, since the tag stays published.
 - A registration or a heartbeat that something in front of the router answers with a status such as `404` goes out
   again under the backoff, and a session line that shows a row carries `companion: refused by the router` meanwhile. The
   releases up to 0.2.4 drop the report and send no heartbeat behind it until another report goes out.
+- Behind a `403` from something in front of the router the mod keeps the report and sends it again under its backoff. In
+  the releases up to 0.2.4 one such answer ends the reports of the process until a reload.
 
 ## 0.2.4
 

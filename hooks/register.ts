@@ -44,12 +44,10 @@ export const register: Register = (on, options) => {
   }
 
   if (config.reports) {
-    // Only a 401 says the router refused the key, which both routes share. A 403 refuses one request, from something in
-    // front of the router, and says nothing about whether the key may read the allowance, which the tool's own route
-    // answers. A start that has not yet installed its settings holds settings of its own, so a refusal of the settings
-    // it replaced leaves that start current.
-    installReporting(on, (status, under) => {
-      if (status === 401 && current === under) current = undefined
+    // A 401 says the router refused the key, which both routes share. A start that has not yet installed its settings
+    // holds settings of its own, so a refusal of the settings it replaced leaves that start current.
+    installReporting(on, (under) => {
+      if (current === under) current = undefined
     }, config.facts, config.cacheWarming)
     // The reads of the session route answer the reports' acknowledgments, so they run only beside the reports.
     installSession({ events: config.sessionEvents, line: config.sessionLine })
