@@ -72,8 +72,11 @@ accepted, since empty means the environment), with `a URL with a username or pas
 with `a URL with a query` for a `?`, and with `a URL with a fragment` for a `#`. The session start runs the same check
 on the URL it resolves, from the option or from `ANTHROPIC_BASE_URL`, so a value edited by hand into a settings file or
 a base URL with a query or a fragment reaches no request, and the start line names the reason. The Router key is trimmed
-when it is saved. The mod's requests go through Claude Code's fetch, so the plugin network access policy described below
-applies to them and Claude Code handles their TLS.
+when it is saved. Claude Code's fetch follows a redirect and drops the mod's `Authorization` header where the redirect
+leads to another origin, so the router behind a Management URL that redirects to another origin gets the request with no
+key and answers `401`, which the mod reads as a refused key (checked on Claude Code 2.1.299, 2.1.346 and 2.1.356). The
+mod's requests go through Claude Code's fetch, so the plugin network access policy described below applies to them and
+Claude Code handles their TLS.
 
 With `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1` set, Claude Code checks the organization's policy for plugin network
 access before a mod's first fetch, against `api.anthropic.com` with the credential it holds. A router key fails that
