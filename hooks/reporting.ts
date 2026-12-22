@@ -1407,10 +1407,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   const unacknowledged = answer !== undefined &&
     (answer.session_id !== record.id || answer.sequence !== record.sequence)
   if (response === undefined || response.status === 429 || response.status >= 500 || unacknowledged) {
-    queue.reports = restore(queue.reports, report)
-    // A facts report waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
-    delay($, isFacts(report) ? queue.facts : queue.lifecycle, now)
-    reportFailed($, 'silent')
+    retryLater($, report, now, 'silent')
     return
   }
   if (answer !== undefined) {
@@ -1434,21 +1431,18 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     // under a key the router refused.
     onRefused(config)
     reportFailed($, 'refused')
-    say($, `a report was refused with status ${response.status}, so this process reports nothing until a ` +
+    say($, 'a report was refused with status 401, so this process reports nothing until a ' +
       'start\'s check no longer refuses the key', { to: 'debug' })
     return
   }
   const refusal = answerOf(response.text)
   const byRouter = refusal.code !== undefined && ROUTER_CODES.has(refusal.code)
-  const renewsLease = report.event === 'session_start' || report.event === 'heartbeat'
-  if (response.status === 403 || (renewsLease && !byRouter)) {
+  if (response.status === 403 || (renewsLease(report) && !byRouter)) {
     // The router answers this route no 403 of its own, so a 403 comes from something in front of the router, as an
     // answer with no router code does. It refuses the request and not the key, so a report of each kind goes out again.
     // Behind another status with no router code a registration and a heartbeat alone do, since their acknowledgment
     // alone arms the next heartbeat and a dropped one would let the lease lapse.
-    queue.reports = restore(queue.reports, report)
-    delay($, isFacts(report) ? queue.facts : queue.lifecycle, now)
-    reportFailed($, 'refused')
+    retryLater($, report, now, 'refused')
     return
   }
   if (response.status === 409) {
@@ -1480,6 +1474,22 @@ function delay($: EngineInterface, track: Backoff, now: number): void {
   $.clock.after(track.retryAt - now, () => void pump($))
 }
 
+// A facts report waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
+function trackOf(report: Report): Backoff {
+  return isFacts(report) ? queue.facts : queue.lifecycle
+}
+
+function retryLater($: EngineInterface, report: Report, now: number, mark: Parameters<typeof reportFailed>[1]): void {
+  queue.reports = restore(queue.reports, report)
+  delay($, trackOf(report), now)
+  reportFailed($, mark)
+}
+
+// Only these two reports renew the router's lease, so only their answers move the heartbeat.
+function renewsLease(report: Report): boolean {
+  return report.event === 'session_start' || report.event === 'heartbeat'
+}
+
 function waiting(track: Backoff | undefined, now: number): boolean {
   return track?.retryAt !== undefined && now < track.retryAt
 }
@@ -1492,8 +1502,7 @@ function deferAgent($: EngineInterface, agent: string, now: number): void {
 
 function acknowledged($: EngineInterface, record: SessionRecord, report: Report, ack: Answer,
   now: number, listed: Listed | undefined): void {
-  // Only these two reports renew the router's lease, so only their answers move the heartbeat.
-  if ((report.event === 'session_start' || report.event === 'heartbeat') && ack.lease_expires_ms !== undefined) {
+  if (renewsLease(report) && ack.lease_expires_ms !== undefined) {
     const at = now + heartbeatInterval(ack.lease_expires_ms, now)
     record.heartbeatAt = at
     record.heartbeatWait = at - now
@@ -1546,7 +1555,7 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
     record.conflicted = undefined
   }
   // An acknowledgment resets the backoff of the kind it answers and leaves the other's.
-  const track = isFacts(report) ? queue.facts : queue.lifecycle
+  const track = trackOf(report)
   track.attempt = 0
   track.retryAt = undefined
   settled(report)
