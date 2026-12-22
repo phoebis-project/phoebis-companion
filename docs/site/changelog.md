@@ -18,6 +18,9 @@ release's tag holds it, since the tag stays published.
   one of these variables: the mod reports there only where `ANTHROPIC_BASE_URL` has the origin of the Management URL,
   and otherwise it sends nothing and writes a transcript line that asks for the Router key. Set the Router key in such
   a setup. The releases 0.1.0 to 0.2.4 send the key to the Management URL whatever `ANTHROPIC_BASE_URL` names.
+- The description of Project reports in the `/plugin` menu names each fact that the setting reports: the branch, the
+  project directory, the repository without credentials, the repository's root and the working directory. The releases
+  up to 0.2.4 name neither the repository's root nor the working directory there.
 
 ## 0.2.4
 

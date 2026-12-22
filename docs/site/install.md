@@ -36,7 +36,7 @@ one:
 | Cache warming (`cache_warming`): whether the router keeps this session's prompt caches warm | on | none |
 | Start check toasts (`notifications`): whether a start check's transcript line also raises a toast | on | none |
 | Agent reports (`report_agents`): whether each subagent's description, type and name are reported | off | none |
-| Project reports (`report_project`): whether the project directory, the repository and the branch are reported | off | none |
+| Project reports (`report_project`): whether the branch, the project directory, the repository, the repository's root and the working directory are reported | off | none |
 | Session title reports (`report_title`): whether the session's custom title is reported | off | none |
 | Session event lines (`session_events`): whether the transcript gets a line for each action of the router on the session | on | none |
 | Session line (`session_line`): whether the session's cache and runway show above the prompt, with a dialog | on | none |

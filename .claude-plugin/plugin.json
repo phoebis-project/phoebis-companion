@@ -19,7 +19,7 @@
     "report_agents": { "type": "boolean", "title": "Agent reports", "default": false,
       "description": "Report each subagent's description, type and name to the router's Sessions view." },
     "report_project": { "type": "boolean", "title": "Project reports", "default": false,
-      "description": "Report the project directory, the repository without credentials and the branch." },
+      "description": "Report the branch, the project directory, the repository without credentials, the repository's root and the working directory." },
     "report_title": { "type": "boolean", "title": "Session title reports", "default": false,
       "description": "Report this session's custom title to the router's Sessions view." },
     "session_events": { "type": "boolean", "title": "Session event lines", "default": true,
