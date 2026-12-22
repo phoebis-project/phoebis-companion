@@ -246,11 +246,12 @@ the router's page [The companion mod](../router/companion-mod.md#an-instance-mis
 
 ## What the mod leaves alone
 
-The mod runs one shell command at load, `echo $PPID`, to read the client process's identity. With Project reports on it
-also runs `git symbolic-ref --short -q HEAD` to read the branch, and it runs no other command. It hooks two
-settings-hook events, `classic.Stop` and `classic.SubagentStop`, for the background list they carry. With Session title
-reports on it also hooks `classic.SessionStart` and `classic.UserPromptSubmit` and reads their title member and their
-session id alone, never a prompt's text. It reads no transcript, no background command's output and no conversation
-text. It reads no file. It keeps the keys `identity:<process id>` in its own store, which Claude Code holds as a file
-under the user's configuration directory, and its settings live where Claude Code keeps a plugin's configuration, the
-Router key in its secure storage.
+The mod runs the shell command `echo $PPID` at the first session start that reports, to read the client process's
+identity, and does not run it with Session reports off. With Project reports on it also runs
+`git symbolic-ref --short -q HEAD` to read the branch, and it runs no other command. It hooks two settings-hook events,
+`classic.Stop` and `classic.SubagentStop`, for the background list they carry. With Session title reports on it also
+hooks `classic.SessionStart` and `classic.UserPromptSubmit` and reads their title member and their session id alone,
+never a prompt's text. It reads no transcript, no background command's output and no conversation text. It reads no
+file. It keeps the keys `identity:<process id>` in its own store, which Claude Code holds as a file under the user's
+configuration directory, and its settings live where Claude Code keeps a plugin's configuration, the Router key in its
+secure storage.

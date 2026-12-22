@@ -30,4 +30,4 @@ instance header](reports.md#the-instance-header), the lines of the router's acti
 lines](session-line.md#the-transcript-lines)), and the lines in Claude Code's debug log: a dropped report, a refused
 key, a report whose fetch threw, a router whose acknowledgment carries no action sequence, a session route the key may
 not read, a start hook that threw, a tool registration the engine refused, the allowance permission the operator
-withheld, and the client process's identity read at load.
+withheld, and the client process's identity read at the first session start that reports.
