@@ -20,7 +20,7 @@ const refusal = (code: string, extra: Record<string, unknown> = {}): Reply =>
   ({ status: 409, body: { code, ...extra } })
 
 function host(on: On, options: FakeOptions = {}): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on, { now: T0 })
   return { clock, router: fakeRouter(on, clock, { id: 'session-a', ...options }) }
 }
@@ -593,7 +593,7 @@ test('agent_exists, unknown_agent, stale_request_generation and agent_released a
 
 test('a cleared session ends and the new id registers with a fresh sequence under the same instance', CONFIGURED,
   async ($, on) => {
-    mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+    mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
     const clock = mock.clock(on)
     const router = fakeRouter(on, clock)
     await replay($, on, lines(runB, 0, 41), clock, router)
@@ -622,7 +622,7 @@ test('a cleared session ends and the new id registers with a fresh sequence unde
   })
 
 test('a resumed session ends and the resumed id registers', CONFIGURED, async ($, on) => {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on)
   const router = fakeRouter(on, clock)
   const first = '3ccc7c43-d075-4181-977f-f4e0e178f298'
@@ -756,7 +756,7 @@ test('a registration refused twice in a row with the same code waits the backoff
 
 describe('session end is sent at once ahead of the queue and past the request in flight', () => {
   test('run-h reason prompt_input_exit', CONFIGURED, async ($, on) => {
-    mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+    mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
     const clock = mock.clock(on)
     const router = fakeRouter(on, clock)
     await replay($, on, lines(runH, 0, 132), clock, router)
@@ -863,7 +863,7 @@ test('the test router answers a state report whose request generation is negativ
   })
 
 test('the key appears in the Authorization header and nowhere else', CONFIGURED, async ($, on) => {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on)
   const router = fakeRouter(on, clock)
   router.answer(() => refusal('instance_conflict'))
@@ -930,7 +930,7 @@ test('a registration answered 403 goes out again under the backoff and the repor
   })
 
 test('a report on the wire at a key change does not refuse the new key', CONFIGURED, async ($, on) => {
-  const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1']])
+  const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1'], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
   on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
   const clock = mock.clock(on, { now: T0 })
   const router = fakeRouter(on, clock)
@@ -1001,7 +1001,7 @@ test('a report answered 403 after a start with the same values goes out again', 
 
 test('a prompt whose chain finishes while the settings are cleared queues nothing for the next start', CONFIGURED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock)
@@ -1137,7 +1137,7 @@ test('a prompt and a start of one new id whose reads of the held work overlap fi
 
 test('a start replaced while it waits in its fence registers no successor after a clear', CONFIGURED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
     const clock = mock.clock(on, { now: T0 })
     // The first start's read of the command bounds answers two seconds late, so it waits in its fence while a
     // reload's start registers and a clear moves the host to a new id.

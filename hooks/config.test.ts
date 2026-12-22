@@ -20,7 +20,7 @@ const UNSET: Parameters<typeof resolveSettings>[0] = {
 }
 
 function host(on: On): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER })
   const clock = mock.clock(on)
   return { clock, router: fakeRouter(on, clock) }
 }
@@ -30,10 +30,27 @@ async function start($: Engine, clock: MockClock): Promise<void> {
   await clock.settle()
 }
 
-test('the option wins over the variable and a trailing slash leaves', () => {
-  expect(
-    resolveSettings({ ...UNSET, managementUrl: 'http://router.example:9000/', baseUrl: ROUTER, authToken: 'auth-key' }),
-  ).toStrictEqual({ settings: { url: 'http://router.example:9000', key: 'auth-key' } })
+test('a key of the environment is withheld from a Management URL of another origin than ANTHROPIC_BASE_URL', () => {
+  const other = { ...UNSET, managementUrl: 'http://router.example:9000/', authToken: 'auth-key' }
+  const withheld = { missing: 'credential_withheld' }
+  expect(resolveSettings({ ...other, baseUrl: ROUTER })).toStrictEqual(withheld)
+  expect(resolveSettings(other)).toStrictEqual(withheld)
+  expect(resolveSettings({ ...other, baseUrl: 'http://' })).toStrictEqual(withheld)
+  expect(resolveSettings({ ...other, managementUrl: 'https://127.0.0.1:8317', baseUrl: ROUTER }))
+    .toStrictEqual(withheld)
+})
+
+test('a key of the environment goes to another path under the origin of ANTHROPIC_BASE_URL', () => {
+  expect(resolveSettings({ ...UNSET, managementUrl: `${ROUTER}/phoebis/`, baseUrl: ROUTER, authToken: 'auth-key' }))
+    .toStrictEqual({ settings: { url: 'http://127.0.0.1:8317/phoebis', key: 'auth-key' } })
+})
+
+test('a Management URL of another origin with no credential from any source reads as a missing key', () => {
+  expect(resolveSettings({ ...UNSET, managementUrl: 'http://router.example:9000', baseUrl: ROUTER }))
+    .toStrictEqual({ missing: 'no_token' })
+})
+
+test('a trailing slash leaves ANTHROPIC_BASE_URL', () => {
   expect(resolveSettings({ ...UNSET, baseUrl: `${ROUTER}/`, authToken: 'auth-key' })).toStrictEqual({
     settings: { url: ROUTER, key: 'auth-key' },
   })
@@ -44,6 +61,7 @@ test('the token option wins, then ANTHROPIC_AUTH_TOKEN, then ANTHROPIC_API_KEY, 
     ...UNSET,
     managementUrl: ROUTER,
     token: 'option-key',
+    baseUrl: ROUTER,
     authToken: 'auth-key',
     apiKey: 'api-key',
     oauthToken: 'oauth-key',
@@ -106,7 +124,9 @@ describe('a missing setting raises a toast beside its transcript line only while
   const cases = [['on by default', {}, 1], ['off', { notifications: false }, 0]] as const
   for (const [name, options, toasts] of cases) {
     test(name, { options }, async ($, on) => {
-      const { clock, router } = host(on)
+      mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+      const clock = mock.clock(on)
+      const router = fakeRouter(on, clock)
       await start($, clock)
       expect(router.logs.map((line) => line.to)).toEqual(['transcript'])
       expect(router.toasts).toHaveLength(toasts)
@@ -134,7 +154,7 @@ test('a query in ANTHROPIC_BASE_URL stops the start before any request, and the 
 
 test('a start that finds no router key leaves nothing reported under the settings an earlier start resolved',
   CONFIGURED, async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on)
     const router = fakeRouter(on, clock)

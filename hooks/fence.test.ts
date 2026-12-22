@@ -9,14 +9,16 @@ import type { Body } from './rules'
 import { fakeRouter, replay } from './testing'
 import type { FakeOptions, FakeRouter, Reply } from './testing'
 
-const CONFIGURED = { options: { management_url: 'http://127.0.0.1:1' } }
+const ROUTER_URL = 'http://127.0.0.1:1'
+const CONFIGURED = { options: { management_url: ROUTER_URL } }
 const KEY = 'k-test'
+const KEYED = { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL }
 const HEADERS = 'ANTHROPIC_CUSTOM_HEADERS'
 const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 // The time run-h's session started, as the clock a reloaded module finds.
 const RELOAD_AT = 1795442783684
 // What a module that loaded earlier in this process left behind: its header line and its state.
-const INHERITED = { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_CUSTOM_HEADERS: 'X-Phoebis-Instance-Id: i-1\nX-B: 2' }
+const INHERITED = { ...KEYED, ANTHROPIC_CUSTOM_HEADERS: 'X-Phoebis-Instance-Id: i-1\nX-B: 2' }
 const HELD: Identity = { instance: 'i-1' }
 // Two client processes as `echo $PPID` prints them, long enough that no minted uuid or sequence holds either by chance.
 const PROCESS = '3141592'
@@ -77,7 +79,7 @@ function minted(router: FakeRouter): string {
 
 test('the instance header is appended to an existing value with a newline and the instance id rides session_start',
   CONFIGURED, async ($, on) => {
-    mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_CUSTOM_HEADERS: 'X-A: 1' })
+    mock.env(on, { ...KEYED, ANTHROPIC_CUSTOM_HEADERS: 'X-A: 1' })
     const clock = mock.clock(on)
     const router = fakeRouter(on, clock)
     // The non-interactive run with a key, as its session start records (tokenSet true).
@@ -89,7 +91,7 @@ test('the instance header is appended to an existing value with a newline and th
   })
 
 test('a minted uuid has the v4 shape', CONFIGURED, async ($, on) => {
-  const { clock, router } = host(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  const { clock, router } = host(on, KEYED)
   await start($, clock)
   const instance = minted(router)
   expect(instance).toMatch(V4)
@@ -129,7 +131,7 @@ test('a state that names another instance than the header line mints a fresh ins
 })
 
 test('a clear keeps the instance', CONFIGURED, async ($, on) => {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, KEYED)
   const clock = mock.clock(on)
   const router = fakeRouter(on, clock)
   await replay($, on, runB, clock, router)
@@ -185,7 +187,7 @@ test('a start after a clear in the same process keeps the instance once the stor
   })
 
 test('a start replaced while its fence reads writes none of its identity', CONFIGURED, async ($, on) => {
-  const { clock, router } = processHost(on, { ANTHROPIC_AUTH_TOKEN: KEY }, { process: PROCESS })
+  const { clock, router } = processHost(on, KEYED, { process: PROCESS })
   // The first start's read of its key answers a second late, and a second start runs to its end meanwhile.
   router.delayStore(1000)
   const replaced = $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
@@ -201,7 +203,7 @@ test('a start replaced while its fence reads writes none of its identity', CONFI
 
 test('a replaced start\'s header write that the host lands late comes before the current start\'s identity',
   CONFIGURED, async ($, on) => {
-    const { clock, router } = processHost(on, { ANTHROPIC_AUTH_TOKEN: KEY }, { process: PROCESS })
+    const { clock, router } = processHost(on, KEYED, { process: PROCESS })
     // The host completes the first start's header write a second late, and a second start replaces it meanwhile.
     router.delayEnvSet(1000)
     const replaced = $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
@@ -220,7 +222,7 @@ test('a replaced start\'s header write that the host lands late comes before the
   })
 
 test('a fence whose write the host refuses leaves the next start\'s fence to run', CONFIGURED, async ($, on) => {
-  const { clock, router } = processHost(on, { ANTHROPIC_AUTH_TOKEN: KEY }, { process: PROCESS })
+  const { clock, router } = processHost(on, KEYED, { process: PROCESS })
   // Another plugin's hook on the variable refuses the first start's header write, and a hook's own deny rejects the
   // call where the engine's hold would resolve.
   router.denyEnvSet('another plugin holds the variable')
@@ -267,7 +269,7 @@ test('a child process mints its own instance beside the one the store keeps for 
 
 test('an entry that another process writes while a fence is between its read and its write stays in the store',
   CONFIGURED, async ($, on) => {
-    const { clock, router } = processHost(on, { ANTHROPIC_AUTH_TOKEN: KEY }, { process: CHILD })
+    const { clock, router } = processHost(on, KEYED, { process: CHILD })
     // The fence has read the store's keys when the host holds its store write.
     router.delayStoreWrite(1000)
     const starting = $.session.start({ cwd: '/tmp/probe-ws', surface: 'terminal', isInteractive: true })
@@ -300,7 +302,7 @@ test('a host that runs no command mints as a child process does and leaves the s
   })
 
 test('the instance id reaches no log line and no header of the mod\'s own requests', CONFIGURED, async ($, on) => {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, KEYED)
   const clock = mock.clock(on)
   const router = fakeRouter(on, clock)
   router.answer(() => ({ status: 409, body: { code: 'instance_conflict' } }))

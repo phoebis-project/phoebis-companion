@@ -34,7 +34,7 @@ const ACTIONS = [
 ]
 
 function host(on: On, options: FakeOptions = {}, now = T0): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on, { now })
   return { clock, router: fakeRouter(on, clock, { id: 'session-a', ...options }) }
 }

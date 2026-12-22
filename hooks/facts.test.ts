@@ -77,7 +77,7 @@ const refusal = (code: string, extra: Record<string, unknown> = {}): Reply =>
   ({ status: 409, body: { code, ...extra } })
 
 function host(on: On, options: FakeOptions = {}): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on, { now: T0 })
   return { clock, router: fakeRouter(on, clock, { id: 'session-a', ...options }) }
 }
@@ -807,7 +807,7 @@ test('a read whose working directory moves while git is out sends the place it t
 
 test('a set queued under one key does not go to the router a later start names with another', PLACED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1']])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1'], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock, { id: 'session-a', place: STOREFRONT })

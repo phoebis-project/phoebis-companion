@@ -7,6 +7,8 @@ import { errorText, optionsOf, redactSecrets, resolveSettings, say, urlProblem }
 import type { Resolution, Settings } from './settings'
 
 const MISSING: Record<Extract<Resolution, { missing: unknown }>['missing'], string> = {
+  credential_withheld: 'the Management URL needs the Router key where ANTHROPIC_BASE_URL has another origin or is ' +
+    'unset, so this session reports nothing',
   invalid_url: 'the management URL from the option or ANTHROPIC_BASE_URL is not usable',
   no_token: 'no router key from the option or the environment',
   no_url: 'no management URL from the option or ANTHROPIC_BASE_URL',

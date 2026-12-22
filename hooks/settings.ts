@@ -35,7 +35,7 @@ type SettingSources = {
 
 export type Resolution =
   | { settings: Settings }
-  | { missing: 'no_url' | 'no_token' | 'token_without_url' }
+  | { missing: 'no_url' | 'no_token' | 'token_without_url' | 'credential_withheld' }
   | { missing: 'invalid_url'; problem: string }
 
 /**
@@ -101,10 +101,14 @@ function tokenWithoutUrl(sources: SettingSources): boolean {
   return given(sources.token) !== undefined && given(sources.managementUrl) === undefined
 }
 
-/** The URL and the key the mod reports under, or which source is missing. A token from the setting needs the URL. */
+/**
+ * The URL and the key the mod reports under, or which source is missing. A token from the setting needs the URL. A
+ * credential of the environment goes to the origin of ANTHROPIC_BASE_URL alone.
+ */
 export function resolveSettings(sources: SettingSources): Resolution {
   if (tokenWithoutUrl(sources)) return { missing: 'token_without_url' }
-  const url = given(sources.managementUrl) ?? given(sources.baseUrl)
+  const baseUrl = given(sources.baseUrl)
+  const url = given(sources.managementUrl) ?? baseUrl
   if (url === undefined) return { missing: 'no_url' }
   // A URL from ANTHROPIC_BASE_URL or a hand-edited settings file never passed the config.set hook, and the failure
   // texts quote the URL, whose query redactSecrets leaves in place.
@@ -112,10 +116,15 @@ export function resolveSettings(sources: SettingSources): Resolution {
   // NOT_HTTP names what the URL must be rather than what is wrong with it, so the start's line leads it in.
   if (problem === NOT_HTTP) return { missing: 'invalid_url', problem: `it needs to be ${NOT_HTTP}` }
   if (problem !== undefined) return { missing: 'invalid_url', problem }
-  // The variables rank as the client ranks them, so the key the mod reports under is the key the client sends.
-  const key =
-    given(sources.token) ?? given(sources.authToken) ?? given(sources.apiKey) ?? given(sources.oauthToken)
+  // The variables rank as the client ranks them, and their key goes only to the origin the client sends it to, so the
+  // key the mod reports under is the key the client sends.
+  const token = given(sources.token)
+  const key = token ?? given(sources.authToken) ?? given(sources.apiKey) ?? given(sources.oauthToken)
   if (key === undefined) return { missing: 'no_token' }
+  if (token === undefined &&
+    (baseUrl === undefined || !URL.canParse(baseUrl) || new URL(baseUrl).origin !== new URL(url).origin)) {
+    return { missing: 'credential_withheld' }
+  }
   // Route paths are appended to the URL, so a trailing slash would double.
   return { settings: { url: url.endsWith('/') ? url.slice(0, -1) : url, key } }
 }

@@ -16,7 +16,7 @@ const TOOL_CALL = 'mcp__phoebis-companion__allowance'
 type Answer = { result?: string; deny?: string }
 
 function host(on: On, key = KEY): { clock: MockClock; holdClock: () => () => void; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: key })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_BASE_URL: ROUTER })
   const { clock, holdClock } = heldClock(on, { now: T0 })
   return { clock, holdClock, router: fakeRouter(on, clock) }
 }
@@ -196,7 +196,7 @@ test('an overtaken start leaves the reports and the tool to the later start unde
 
 test('a start with no key during an earlier start\'s GET leaves nothing reported and the tool unconfigured',
   CONFIGURED, async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock)
@@ -315,7 +315,7 @@ test('a start that works behind a failed one keeps the configuration when an ear
 
 test('a start with no key during an earlier start\'s lifecycle fence leaves nothing reported', CONFIGURED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER]])
     const clock = mock.clock(on, { now: T0 })
     let fenceHeld = false
     // The fence's first read is held, so the second start lands after the first start's check and before its
@@ -406,6 +406,7 @@ test('a start that resolves no key after a later start began leaves the later co
     let keyReads = 0
     // The first start's key read answers no key a second late, after the second start has run to the end.
     on('env.get', async (_$, e) => {
+      if (e.name === 'ANTHROPIC_BASE_URL') return { value: ROUTER }
       if (e.name !== 'ANTHROPIC_AUTH_TOKEN') return { value: undefined }
       keyReads += 1
       if (keyReads === 1) {
@@ -513,7 +514,7 @@ test('a call under a new session id inside ten seconds reads that session\'s all
 
 test('a key refused at a later start leaves nothing reported under the key an earlier start resolved', CONFIGURED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a']])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a'], ['ANTHROPIC_BASE_URL', ROUTER]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock)
@@ -577,7 +578,7 @@ test('a 401 on a report sent under the settings a start replaced leaves the star
 
 test('a valid key at a later start under the same session id sends nothing queued before a refused start', CONFIGURED,
   async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a']])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a'], ['ANTHROPIC_BASE_URL', ROUTER]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock)
@@ -602,7 +603,7 @@ test('a valid key at a later start under the same session id sends nothing queue
 
 test('a valid key at a later start under the same session id sends nothing queued before a start with no key',
   CONFIGURED, async ($, on) => {
-    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a']])
+    const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'k-a'], ['ANTHROPIC_BASE_URL', ROUTER]])
     on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
     const clock = mock.clock(on, { now: T0 })
     const router = fakeRouter(on, clock)
@@ -631,6 +632,7 @@ test('a session start that fails leaves the tool unconfigured and the next promp
     on('env.get', (_$, e) => {
       const denial = denials.shift()
       if (denial !== undefined) return { deny: denial }
+      if (e.name === 'ANTHROPIC_BASE_URL') return { value: ROUTER }
       return { value: e.name === 'ANTHROPIC_AUTH_TOKEN' ? KEY : undefined }
     })
     const clock = mock.clock(on, { now: T0 })

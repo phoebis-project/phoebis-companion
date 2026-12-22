@@ -31,7 +31,7 @@ one:
 | Setting | Default | Fallback when empty |
 | --- | --- | --- |
 | Management URL (`management_url`): where to report and to read | empty | `ANTHROPIC_BASE_URL` |
-| Router key (`token`): the key, kept in Claude Code's secure storage | empty | `ANTHROPIC_AUTH_TOKEN`, then `ANTHROPIC_API_KEY`, then `CLAUDE_CODE_OAUTH_TOKEN` |
+| Router key (`token`): the key, kept in Claude Code's secure storage | empty | `ANTHROPIC_AUTH_TOKEN`, then `ANTHROPIC_API_KEY`, then `CLAUDE_CODE_OAUTH_TOKEN`, where `ANTHROPIC_BASE_URL` has the origin of the Management URL or the Management URL is empty |
 | Session reports (`reports`): whether the mod reports the session, its agents and their states | on | none |
 | Cache warming (`cache_warming`): whether the router keeps this session's prompt caches warm | on | none |
 | Start check toasts (`notifications`): whether a start check's transcript line also raises a toast | on | none |
@@ -42,21 +42,28 @@ one:
 | Session line (`session_line`): whether the session's cache and runway show above the prompt, with a dialog | on | none |
 
 An empty or blank value counts as unset. The three variables rank as Claude Code ranks them when it picks its own
-credential, so the key the mod reports under is the key the client sends. When Claude Code already reaches the router
-through `ANTHROPIC_BASE_URL` with a router key in `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` or
-`CLAUDE_CODE_OAUTH_TOKEN`, both fields can stay empty. Without a URL or without a key from any source the mod writes one
-transcript line, `phoebis-companion: no management URL from the option or ANTHROPIC_BASE_URL` or `phoebis-companion: no
-router key from the option or the environment`, and does nothing else. A URL from either source that fails the check
-below writes `phoebis-companion: the management URL from the option or ANTHROPIC_BASE_URL is not usable (<reason>)`
-instead, and the mod does nothing else either. Claude Code shows each of the mod's transcript lines under the mod's
-name.
+credential, and the mod sends a key from them only to the origin of `ANTHROPIC_BASE_URL`, where Claude Code sends it, so
+the key the mod reports under is the key the client sends. The origin is the scheme, the host and the port: a Management
+URL with another path under the same origin keeps the key, and `localhost` and `127.0.0.1` are two origins. With Router
+key empty and a key in a variable, a Management URL of another origin than `ANTHROPIC_BASE_URL`, or beside an unset
+`ANTHROPIC_BASE_URL`, stops the mod: it sends nothing and writes `phoebis-companion: the Management URL needs the Router
+key where ANTHROPIC_BASE_URL has another origin or is unset, so this session reports nothing` to the transcript.
 
-A key set in Router key goes to the Management URL alone and never to the host `ANTHROPIC_BASE_URL` names. The settings
-are user-level: Claude Code reads a plugin's configuration from the user's settings file, a `--settings` file or managed
-settings, and never from a repository's project or local settings file. A repository therefore cannot change a setting,
-but a project's settings `env` block can set `ANTHROPIC_BASE_URL`, so that URL serves the environment's own token alone.
-With Router key set and Management URL empty, the mod sends nothing and writes `phoebis-companion: the token setting
-needs the Management URL, so this session reports nothing` to the transcript.
+When Claude Code already reaches the router through `ANTHROPIC_BASE_URL` with a router key in `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, both fields can stay empty. Without a URL or without a key from any
+source the mod writes one transcript line, `phoebis-companion: no management URL from the option or ANTHROPIC_BASE_URL`
+or `phoebis-companion: no router key from the option or the environment`, and does nothing else. A URL from either
+source that fails the check below writes `phoebis-companion: the management URL from the option or ANTHROPIC_BASE_URL is
+not usable (<reason>)` instead, and the mod does nothing else either. Claude Code shows each of the mod's transcript
+lines under the mod's name.
+
+A key set in Router key goes to the Management URL alone and never to the host `ANTHROPIC_BASE_URL` names. A credential
+of the environment goes to the origin of `ANTHROPIC_BASE_URL` alone. The settings are user-level: Claude Code reads a
+plugin's configuration from the user's settings file, a `--settings` file or managed settings, and never from a
+repository's project or local settings file. A repository therefore cannot change a setting, but a project's settings
+`env` block can set `ANTHROPIC_BASE_URL`, so that URL serves the environment's own token alone. With Router key set and
+Management URL empty, the mod sends nothing and writes `phoebis-companion: the token setting needs the Management URL,
+so this session reports nothing` to the transcript.
 
 The URL may carry a path prefix, such as `https://gateway.example/router`. The mod drops one trailing slash and appends
 the route to what is left. It accepts plain HTTP on any host, as the model traffic to the same base URL does. A save of

@@ -27,7 +27,7 @@ asks for it again at the next session start: a reload of the plugin or a new Cla
 `/clear` or a `/resume` raises none. The reporting retries along its backoff as [The
 relay](../router/relay.md#the-companion-protocol) states.
 
-With Start check toasts on, each transcript line the mod writes at session start, the three lines
+With Start check toasts on, each transcript line the mod writes at session start, the four lines
 [Configure](install.md#configure) names for an unset setting included, also raises a toast with the same text. A failure
 text, the URL included, has its secrets redacted before it reaches a transcript line, a toast or a tool result, since a
 fetch error can carry the bearer.

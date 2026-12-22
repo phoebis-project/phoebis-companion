@@ -48,7 +48,7 @@ type Host = { clock: MockClock; router: FakeRouter; variables: Map<string, strin
 // `/plugin` menu. The host draws a text of its own beneath the mod, since the kit of 2.1.299 holds nothing beneath a
 // render hook that passes, and it places each pane that the mod opens.
 function host(on: On, now = T0): Host {
-  const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY]])
+  const variables = new Map([['ANTHROPIC_AUTH_TOKEN', KEY], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
   on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
   const clock = mock.clock(on, { now })
   const router = fakeRouter(on, clock, { id: 'session-a' })

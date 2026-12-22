@@ -12,7 +12,8 @@ import type { AgentRecord, Body, Cron } from './rules'
 import { fakeRouter, heldClock, LEASE_MS, replay } from './testing'
 import type { FakeRouter, Reply } from './testing'
 
-const CONFIGURED = { options: { management_url: 'http://127.0.0.1:1' } }
+const ROUTER_URL = 'http://127.0.0.1:1'
+const CONFIGURED = { options: { management_url: ROUTER_URL } }
 const KEY = 'k-test'
 const T0 = 1_790_000_000_000
 const LOGS = { 'run-a': runA, 'run-b': runB, 'run-c': runC, 'run-e': runE, 'run-h': runH }
@@ -34,13 +35,13 @@ function local(day: number, hour: number, minute: number, second = 0): number {
 }
 
 function host(on: On, now = T0, variables: Record<string, string> = {}): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ...variables })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL, ...variables })
   const clock = mock.clock(on, { now })
   return { clock, router: fakeRouter(on, clock, { id: 'session-a' }) }
 }
 
 function replayHost(on: On): { clock: MockClock; router: FakeRouter } {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const clock = mock.clock(on)
   return { clock, router: fakeRouter(on, clock) }
 }
@@ -2080,7 +2081,7 @@ test('a background command of a subagent\'s call that returns after a tick relea
 
 test('a background command of a teammate\'s call whose result is filed while a new run takes the name ' +
   'is not the new run\'s', CONFIGURED, async ($, on) => {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const { clock, holdClock } = heldClock(on, { now: T0 })
   const router = fakeRouter(on, clock, { id: 'session-a' })
   await start($, clock)
@@ -3870,7 +3871,7 @@ test('a tool result or a spawn that lands after a clear replaced the session is 
 // session-b in place and a prompt starts session-b's turn. The function it answers lets the read answer.
 async function clearDuringClockRead($: Engine, on: On, input: Record<string, unknown>, result: unknown):
   Promise<{ clock: MockClock; router: FakeRouter; answer: () => void; ran: Promise<unknown> }> {
-  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY })
+  mock.env(on, { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_BASE_URL: ROUTER_URL })
   const { clock, holdClock } = heldClock(on, { now: T0 })
   const router = fakeRouter(on, clock, { id: 'session-a' })
   await start($, clock)
@@ -3990,6 +3991,7 @@ test('the tracked work is written to the host\'s state as it changes', CONFIGURE
 function reloaded(on: On, saved: unknown): { clock: MockClock; router: FakeRouter } {
   mock.env(on, {
     ANTHROPIC_AUTH_TOKEN: KEY,
+    ANTHROPIC_BASE_URL: ROUTER_URL,
     ANTHROPIC_CUSTOM_HEADERS: 'X-Phoebis-Instance-Id: i-1',
   })
   const clock = mock.clock(on, { now: T0 })

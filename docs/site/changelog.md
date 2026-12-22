@@ -13,6 +13,11 @@ release's tag holds it, since the tag stays published.
   releases up to 0.2.4 drop the report and send no heartbeat behind it until another report goes out.
 - Behind a `403` from something in front of the router the mod keeps the report and sends it again under its backoff. In
   the releases up to 0.2.4 one such answer ends the reports of the process until a reload.
+- The mod sends a key from `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` only to the origin
+  of `ANTHROPIC_BASE_URL`. This breaks a setup with the Management URL set, the Router key empty and the router's key in
+  one of these variables: the mod reports there only where `ANTHROPIC_BASE_URL` has the origin of the Management URL,
+  and otherwise it sends nothing and writes a transcript line that asks for the Router key. Set the Router key in such
+  a setup. The releases 0.1.0 to 0.2.4 send the key to the Management URL whatever `ANTHROPIC_BASE_URL` names.
 
 ## 0.2.4
 
