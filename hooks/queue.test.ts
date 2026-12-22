@@ -285,6 +285,48 @@ test('a heartbeat that a page answers with 200 goes out again under the backoff'
   expect(router.times).toEqual([T0, T0 + 25_000, T0 + 26_000])
 })
 
+describe('a heartbeat answered with no code of the router goes out again under the backoff and the heartbeats go on',
+  () => {
+    const answers: [string, Reply][] = [
+      ['a page with 404', { status: 404, body: '<!doctype html>' }],
+      ['a 409 with no body', { status: 409 }],
+      ['a 404 with the error code of a front', { status: 404, body: { code: 'not_found' } }],
+    ]
+    for (const [name, answer] of answers) {
+      test(name, CONFIGURED, async ($, on) => {
+        const { clock, router } = host(on)
+        router.answer((_body, ack) => ok(ack))
+        router.answer(() => answer)
+        await start($, clock)
+        await clock.advance(51_000)
+        expect(events(router)).toEqual(['session_start', 'heartbeat', 'heartbeat', 'heartbeat'])
+        expect(router.times).toEqual([T0, T0 + 25_000, T0 + 26_000, T0 + 51_000])
+      })
+    }
+  })
+
+test('a registration that a page answers with 404 goes out again under the backoff', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.answer(() => ({ status: 404, body: '<!doctype html>' }))
+  await start($, clock)
+  await clock.advance(1000)
+  expect(events(router)).toEqual(['session_start', 'session_start'])
+  expect(router.times).toEqual([T0, T0 + 1000])
+  await prompt($, clock)
+  expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
+})
+
+test('a heartbeat that the router refuses with a code of its own is dropped', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.answer((_body, ack) => ok(ack))
+  router.answer(() => ({ status: 400, body: { code: 'invalid_event' } }))
+  await start($, clock)
+  await clock.advance(25_000)
+  expect(events(router)).toEqual(['session_start', 'heartbeat'])
+  await clock.advance(120_000)
+  expect(events(router)).toEqual(['session_start', 'heartbeat'])
+})
+
 test('a fetch that throws writes one debug line naming the report and the error, and a 5xx writes none',
   CONFIGURED, async ($, on) => {
     const { clock, router } = host(on)

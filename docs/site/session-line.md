@@ -65,10 +65,12 @@ runway is no sum of their runways. The first rule that applies paints the chip:
 read. It reads `companion: no answer from the router` where a report or a read got no answer, a `429`, a `5xx` or a
 `2xx` that is no acknowledgment and no body of the route, and `companion: refused by the router` for each other status.
 Two kinds of answer to a report raise no mark, since the mod's reports go on behind each: the `429` of the router's
-agent limit and a `409` other than a bare `instance_conflict`. A bare `instance_conflict` raises `companion: refused by
-the router`, and the session's start waits for the other instance's lease ([The instance
-header](reports.md#the-instance-header)). The mark of a report leaves at the next acknowledgment, and the mark of a read
-at the next good read.
+agent limit and a `409` with a router code other than a bare `instance_conflict`. A bare `instance_conflict` raises
+`companion: refused by the router`, and the session's start waits for the other instance's lease ([The instance
+header](reports.md#the-instance-header)). A `409` with no router code, which something in front of the router gives,
+raises the same mark on a registration or a heartbeat, and that report goes out again under the backoff. On each other
+kind of report it raises no mark. The mark of a report leaves at the next acknowledgment, and the mark of a read at the
+next good read.
 
 **The countdown.** The session route answers instants, and the line counts on the client's clock. At each read the mod
 keeps the difference between the router's clock and its own, so a client clock that is off moves no span. The runway

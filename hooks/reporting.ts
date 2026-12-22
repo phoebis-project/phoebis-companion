@@ -81,6 +81,28 @@ import type { FactOptions, Settings } from './settings'
 const MAIN = 'main'
 // The router's codes are snake_case words, so anything else an answer carries stays out of the log.
 const CODE = /^[a-z_]{1,64}$/
+// The codes that the router's events route answers. The spelling alone does not tell them from the error code of
+// something in front of the router, such as `not_found`.
+const ROUTER_CODES: ReadonlySet<string> = new Set([
+  'agent_exists',
+  'agent_limit',
+  'agent_released',
+  'event_too_large',
+  'instance_conflict',
+  'instance_ended',
+  'invalid_event',
+  'invalid_identity',
+  'invalid_state',
+  'quiesced',
+  'session_limit',
+  'stale_request_generation',
+  'stale_sequence',
+  'unknown_agent',
+  'unknown_event',
+  'unknown_instance',
+  'unknown_previous_instance',
+  'unsupported_protocol',
+])
 const EVENTS_PATH = '/v0/companion/events'
 // The loader lists what a $.state call names only from a reference no importer can change.
 const IDENTITY_REF = { plugin: 'phoebis-companion', key: 'identity' } as const
@@ -1417,17 +1439,29 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
       'start\'s check no longer refuses the key', { to: 'debug' })
     return
   }
+  const refusal = answerOf(response.text)
+  const byRouter = refusal.code !== undefined && ROUTER_CODES.has(refusal.code)
+  const renewsLease = report.event === 'session_start' || report.event === 'heartbeat'
+  if (renewsLease && !byRouter) {
+    // An answer with no router code comes from something in front of the router. The acknowledgment of these two
+    // reports alone arms the next heartbeat, so a dropped one would let the lease lapse.
+    queue.reports = restore(queue.reports, report)
+    delay($, queue.lifecycle, now)
+    reportFailed($, 'refused')
+    return
+  }
   if (response.status === 409) {
-    refusedReport($, record, report, answerOf(response.text), now, repeated)
+    refusedReport($, record, report, refusal, now, repeated)
     return
   }
   // A log call that throws below would otherwise leave the owed mark on a report the router refused, and each later
   // registration would send the refused set again.
   settled(report)
   reportFailed($, 'refused')
-  // Any other answer names a report the router never takes, so the mod drops it rather than retrying. The router
-  // keeps no trace of it, which leaves this line as the one sign of a body the mod built wrong.
-  const code = answerOf(response.text).code
+  // The router never takes a report that it refused with a code, and behind a report of another kind the next report
+  // of a session at work registers it again, so the mod drops both rather than retrying. The router keeps no trace of
+  // the report, which leaves this line as the one sign of a body the mod built wrong.
+  const { code } = refusal
   const named = code !== undefined && CODE.test(code) ? `with code ${code}` : 'with no code'
   say($, `the router answered status ${response.status} ${named} to the ${report.event} report, so the mod drops it`,
     { to: 'debug' })

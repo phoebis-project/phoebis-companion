@@ -283,6 +283,18 @@ test('a registration that another live instance holds raises the mark', CONFIGUR
   expect(await shown(band)).not.toContain(REFUSED)
 })
 
+test('a heartbeat answered 409 with no code raises the mark until an acknowledgment', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  await start($, clock)
+  const band = await mount($)
+  router.answer(() => ({ status: 409 }))
+  await clock.advance(25_000)
+  expect(await shown(band)).toContain(REFUSED)
+  // The retry under the backoff goes out one second later.
+  await clock.advance(1000)
+  expect(await shown(band)).not.toContain(REFUSED)
+})
+
 // The session route's answer for a bound pin at the sequence 7, with no action behind the cursor.
 const BOUND = { ...BOUND_SESSION, action_sequence: 7, actions: [] }
 
