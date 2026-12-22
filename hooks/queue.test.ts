@@ -929,6 +929,21 @@ test('a registration answered 403 goes out again under the backoff and the repor
     expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
   })
 
+test('a facts report answered 403 waits under a backoff of its own and the heartbeat queued behind it goes out', PLACED,
+  async ($, on) => {
+    const { clock, router } = host(on, { place: NOTES })
+    // A lease of twelve seconds puts the heartbeat four seconds behind the registration, while the facts are out.
+    router.answer((_body, ack) => ok({ ...ack, lease_expires_ms: clock.now() + 12_000 }))
+    router.answer(async () => {
+      await clock.sleep(4_500)
+      return { status: 403 }
+    })
+    await start($, clock)
+    await clock.advance(5_500)
+    expect(events(router)).toEqual(['session_start', 'session_facts', 'heartbeat', 'session_facts'])
+    expect(router.times).toEqual([T0, T0, T0 + 4_500, T0 + 5_500])
+  })
+
 test('a report on the wire at a key change does not refuse the new key', CONFIGURED, async ($, on) => {
   const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1'], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
   on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
