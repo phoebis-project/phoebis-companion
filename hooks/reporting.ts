@@ -235,6 +235,20 @@ function post($: EngineInterface, config: Settings, body: Body): Promise<HttpRes
   })
 }
 
+function readHeld($: EngineInterface) {
+  return Promise.all([
+    $.state.get(MODEL_REF),
+    $.state.get(FACTS_REF),
+    $.state.get(CURSOR_REF),
+  ])
+}
+
+function forgetSaved(): void {
+  savedModel = undefined
+  savedSets = undefined
+  savedCursorText = undefined
+}
+
 function heldFor<T>(held: unknown, id: string, lists: readonly string[]): T | undefined {
   if (field(held, 'id') !== id || !lists.every((name) => Array.isArray(field(held, name)))) return undefined
   return held as T
@@ -246,23 +260,24 @@ function heldFor<T>(held: unknown, id: string, lists: readonly string[]): T | un
  * a write and does not end it, so the host can land it behind a newer one. `landed` therefore runs in the handler on
  * the host's own promise, for a landing in time and for a late one alike, so the saved texts change in the order of the
  * host's answers. Where a write that the limit abandoned has landed, the host can hold a text that is not the present
- * snapshot's, so one more pump runs behind `landed` and writes the snapshot again. The pump's own link skips a value
- * whose text is the saved one and writes nothing for a session that the host or the module has left. A write that the
- * host refuses or the link withholds changes nothing, in time or late.
+ * snapshot's, so `again` starts one more pump behind `landed`, which writes the snapshot again. The pump's own link
+ * skips a value whose text is the saved one and writes nothing for a session that the host or the module has left. A
+ * write that the host refuses or the link withholds changes nothing, in time or late.
  */
-function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void): Promise<void> {
+function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void, again: () => void):
+  Promise<void> {
   let abandoned = false
   const answered = write.then((wrote) => {
     if (!wrote) return
     landed()
-    if (abandoned) void pump($)
+    if (abandoned) again()
   }, () => undefined)
   return Promise.race([answered, limitWait($, WRITE_LIMIT_MS, answered).then(() => {
     abandoned = true
   }, () => undefined)])
 }
 
-async function writeLink($: EngineInterface): Promise<void> {
+async function writeLink($: EngineInterface, again: () => void): Promise<void> {
   const record = heldRecord()
   if (record === undefined) return
   // The three snapshots are taken in one step, so the values describe one moment.
@@ -289,17 +304,17 @@ async function writeLink($: EngineInterface): Promise<void> {
   if (workChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(MODEL_REF, work)), () => {
       savedModel = workText
-    }))
+    }, again))
   }
   if (setsChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(FACTS_REF, sets)), () => {
       savedSets = setsText
-    }))
+    }, again))
   }
   if (cursorChanged) {
     writes.push(followWrite($, writeHere(() => $.state.set(CURSOR_REF, cursor)), () => {
       savedCursorText = cursorText
-    }))
+    }, again))
   }
   // The writes are out together, so the link ends within one write limit, and a refused write of one value leaves
   // the others their time.
@@ -309,11 +324,11 @@ async function writeLink($: EngineInterface): Promise<void> {
 // The host completes its calls in no stated order, so one link of the chain runs at a time, and the next one takes its
 // snapshot when it starts. An older snapshot that landed last would hold work since withdrawn. A pump that asks while a
 // link waits joins it, so a pump waits for two links at most, whatever the count of pumps ahead.
-function persistModel($: EngineInterface): Promise<void> {
+function persistModel($: EngineInterface, again: () => void): Promise<void> {
   if (nextWrite !== undefined) return nextWrite
   const link = modelWrites.then(() => {
     nextWrite = undefined
-    return writeLink($)
+    return writeLink($, again)
   })
   nextWrite = link
   // A link that rejects must not stall the ones after it.
@@ -340,11 +355,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   // The same id in the same process is a reload of the module or a resume after its end, and the host still holds
   // its tracked work. A new id is a new conversation, so nothing the old one had open or scheduled carries over. Read
   // before the session moves, so a pump during the read never writes the old session's work under the new id.
-  const [work, sets, cursor] = await Promise.all([
-    $.state.get(MODEL_REF),
-    $.state.get(FACTS_REF),
-    $.state.get(CURSOR_REF),
-  ])
+  const [work, sets, cursor] = await readHeld($)
   const held = heldFor<SavedModel>(work.value, id, ['agents', 'crons', 'released', 'routerReleased'])
   const heldFacts = heldFor<SavedFacts>(sets.value, id, ['agents'])
   const heldCursor = heldFor<SavedCursor>(cursor.value, id, [])
@@ -358,9 +369,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   if (kept()) return false
   openRecord(id)
   registerAnew()
-  savedModel = undefined
-  savedSets = undefined
-  savedCursorText = undefined
+  forgetSaved()
   resetFacts(id)
   followSession(id, heldCursor?.seq)
   resetModel()
@@ -403,7 +412,7 @@ function nextReport(now: number): number {
 
 async function pump($: EngineInterface): Promise<void> {
   try {
-    await persistModel($)
+    await persistModel($, () => void pump($))
     if (ready() === undefined) return
     const sentAt = await $.clock.now()
     if (waiting(lifecycleTrack, sentAt)) return
