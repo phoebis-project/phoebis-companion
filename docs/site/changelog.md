@@ -6,6 +6,12 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
+## Unreleased
+
+- A subagent that the mod releases together with its child, because the router's answer to a registration names neither,
+  gets no `agent_start` behind its release, so the router shows no busy agent line for a run that the mod ended. The
+  releases up to 0.2.5 can send that start where the mod met the child ahead of the subagent.
+
 ## 0.2.5
 
 - A registration or a heartbeat that something in front of the router answers with a status such as `404` goes out

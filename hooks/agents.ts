@@ -9,7 +9,6 @@ import type { SavedAgent, SavedModel, SavedTask } from '../types'
 import { agentJoined, agentLeft, agentListed, agentSpawned } from './facts'
 import {
   announce,
-  enqueue,
   field,
   forgetAnnounced,
   heldRecord,
@@ -818,10 +817,7 @@ export function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefine
     // for a run the router already ended. Its next report starts it anew.
     if (heldRecord()?.routerReleased.has(agent.id) === true) continue
     // The router creates main with the registration, so an answer without it only needs main's state.
-    if (agent.id !== MAIN) {
-      forgetAnnounced(agent.id)
-      enqueue({ event: 'agent_start', agent_id: agent.id })
-    }
+    if (agent.id !== MAIN) forgetAnnounced(agent.id)
     restate(agent)
   }
 }

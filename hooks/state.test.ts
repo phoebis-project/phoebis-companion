@@ -1698,6 +1698,46 @@ test('a subagent the registration answer restates with nothing open is released'
   ])
 })
 
+// A plugin that raises a tool call on a subagent's loop and then one on its parent's when a phone attaches.
+const PAIR_LOOPER = {
+  name: 'pair-looper',
+  register: (on: On): void => {
+    on('session.attach', async ($, e, next) => {
+      for (const agentId of ['agent-6', 'agent-5']) {
+        await $.tool.call({ tool: 'Read', file_path: '/tmp/x', agentId } as Parameters<Engine['tool']['call']>[0])
+      }
+      return next(e)
+    })
+  },
+}
+
+test('a subagent and its parent that the registration answer lacks get one start each, ahead of the release',
+  { ...CONFIGURED, plugins: [PAIR_LOOPER] }, async ($, on) => {
+    const { clock, router } = host(on)
+    on('session.attach', (_$, e) => ({ clientId: e.clientId }))
+    await start($, clock)
+    await complete($, clock)
+    // The calls adopt the child and then its parent at rest, so the parent rests on the child alone.
+    router.setAgents([{ id: 'agent-5', status: 'running' }, { id: 'agent-6', status: 'running', parentId: 'agent-5' }])
+    router.answerTool(() => ({ type: 'text', file: { content: '' } }))
+    router.answerTool(() => ({ type: 'text', file: { content: '' } }))
+    await $.session.attach({ surface: 'mobile', clientId: 'phone' } as Parameters<Engine['session']['attach']>[0])
+    await clock.settle()
+    router.answer(() => ({ status: 409, body: { code: 'unknown_instance' } }))
+    await clock.advance(25000)
+    expect(told(router)).toEqual([
+      'session_start',
+      'state main idle',
+      'state main parked background',
+      'session_start',
+      'agent_start agent-6',
+      'state agent-6 released',
+      'agent_start agent-5',
+      'state agent-5 released',
+      'state main idle',
+    ])
+  })
+
 test('a prompt from the composer, the sdk, the bridge or a Slack ping is an activity of kind prompt and other ' +
   'origins are not', CONFIGURED, async ($, on) => {
     expect(ORIGINS.filter((kind) => isRealPrompt({ kind }))).toEqual(['bridge', 'composer', 'sdk', 'slack-ping'])
