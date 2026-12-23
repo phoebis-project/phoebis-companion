@@ -1,5 +1,6 @@
 import type {
   AgentInfo,
+  AgentSpawnInput,
   EngineInterface,
   Frozen,
   HttpResponse,
@@ -375,6 +376,92 @@ function wireOf(agentId: string): string {
   return agentId
 }
 
+function holdsAgent(agent: string): boolean {
+  return model.agents.has(agent)
+}
+
+function subagents(): AgentRecord[] {
+  return [...model.agents.values()].filter((agent) => agent.id !== MAIN)
+}
+
+function mainBusy(): boolean {
+  return model.agents.get(MAIN)?.state === 'busy'
+}
+
+function mainTurning(): boolean {
+  return model.turning.has(MAIN)
+}
+
+function resetModel(): void {
+  Object.assign(model, freshModel())
+}
+
+function holdBashBounds(defaultMs: string | undefined, maxMs: string | undefined): void {
+  bashBounds = { defaultMs: milliseconds(defaultMs), maxMs: milliseconds(maxMs) }
+}
+
+function presenceDue(main: AgentRecord, now: number): boolean {
+  const due = now - main.lastPresence >= PRESENCE_THROTTLE_MS
+  if (due) main.lastPresence = now
+  return due
+}
+
+function mainTurnOver(): void {
+  model.turning.delete(MAIN)
+  model.current.clear()
+  rest(mainAgent())
+}
+
+// Only a loop's own step starts its agent's turn: a fork working for main neither starts nor ends main's.
+function turnStepped(agentId: string, clientId: string | undefined): void {
+  if (agentId === (clientId === undefined ? MAIN : wireOf(clientId))) model.turning.add(agentId)
+  busy(agentId)
+}
+
+function promptStarted(inTurn: boolean): void {
+  const main = mainAgent()
+  main.state = 'busy'
+  model.turning.add(MAIN)
+  // The person's return ends main's wait on every command its earlier turns started, still running or not, so a
+  // long-running one such as a dev server parks main only until then. A prompt typed into the running turn keeps
+  // the commands that turn started, since they are seconds old.
+  const keep = inTurn ? model.current : new Set<string>()
+  dropCommands(main, (task) => !keep.has(task.id))
+}
+
+function spawnAnswered(record: SessionRecord | undefined, e: Frozen<AgentSpawnInput>, result: unknown,
+  agentId: string): void {
+  const parent = holder(e.parentAgentId) ?? MAIN
+  // A workflow's agent is a loop the client's list never names, so it works for its parent.
+  if (e.workflow !== undefined) {
+    model.unlisted.set(agentId, parent)
+  } else if (!model.displaced.has(agentId)) {
+    // A client id that lost its address in this load gets its spawn answer behind its run's end. The address
+    // belongs to the run that took it, so the late answer gives nothing and starts no run.
+    const address = field(result, 'teammateId')
+    if (typeof address === 'string') {
+      giveAddress(address, agentId, parent, ++model.order)
+      model.spawnedHolders.add(agentId)
+    }
+    const wire = wireOf(agentId)
+    spawned(agentId, wire, parent)
+    if (record !== undefined) {
+      // Claude Code picks a teammate's name, and the spawn's answer carries it ahead of the address's last `@`. The
+      // three facts that the set reads go on alone, so the mod copies no other member of the call, its prompt among
+      // them.
+      const at = typeof address === 'string' ? address.lastIndexOf('@') : -1
+      agentSpawned(wire, {
+        description: e.description,
+        name: at > 0 ? String(address).slice(0, at) : e.name,
+        subagentType: e.subagentType,
+      })
+      // An agent whose start is on its way gets its set at the start's acknowledgment. One whose own step reached
+      // the mod ahead of this answer, and which the router acknowledged since, gets the spawn's set as a change.
+      sendAgentFacts(record, wire, false)
+    }
+  }
+}
+
 function parentOf(info: AgentInfo): string {
   return info.parentId === undefined ? MAIN : wireOf(info.parentId)
 }
@@ -619,22 +706,24 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
   return { agentId: MAIN, heldBy: model.addresses.get(MAIN) }
 }
 
+function tasksStopped($: EngineInterface, listed: unknown): void {
+  if (!live()) return
+  if (Array.isArray(listed)) commandsListed(listed)
+  void pump($)
+}
+
 // The task registry the client attaches to a stop event. An open command the registry no longer runs has ended,
 // whatever ended it, and one the registry never held cannot wake its loop, so both leave their owner's open set. A
 // subagent's life is the agent list's to tell, so the registry's subagent rows are left to it. An entry goes through
 // `field`, which skips one that is no object, where a typed read would throw and lose the whole registry.
-function tasksStopped($: EngineInterface, listed: unknown): void {
-  if (!live()) return
-  if (Array.isArray(listed)) {
-    const running = new Set<string>()
-    for (const entry of listed) {
-      const id = field(entry, 'id')
-      const status = field(entry, 'status')
-      if (typeof id === 'string' && typeof status === 'string' && LIVE_TASK.has(status)) running.add(id)
-    }
-    for (const owner of [...model.agents.values()]) dropCommands(owner, (task) => !running.has(task.id))
+function commandsListed(listed: readonly unknown[]): void {
+  const running = new Set<string>()
+  for (const entry of listed) {
+    const id = field(entry, 'id')
+    const status = field(entry, 'status')
+    if (typeof id === 'string' && typeof status === 'string' && LIVE_TASK.has(status)) running.add(id)
   }
-  void pump($)
+  for (const owner of [...model.agents.values()]) dropCommands(owner, (task) => !running.has(task.id))
 }
 
 function fired(now: number): void {
@@ -800,7 +889,7 @@ async function reconcile($: EngineInterface): Promise<void> {
   // The list describes the agents the mod held when it asked: one spawned or resumed while the answer was out is
   // not in it, and a session replaced meanwhile is not the one it describes.
   const record = heldRecord()
-  const candidates = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
+  const candidates = subagents()
   const { order, rows } = await agentList($)
   // An unreadable list judges nothing, so each agent stays as held until a later tick reads the list.
   if (rows === undefined || heldRecord() !== record) return
@@ -1123,7 +1212,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   savedCursorText = undefined
   resetFacts(id)
   followSession(id, heldCursor?.seq)
-  Object.assign(model, freshModel())
+  resetModel()
   if (held !== undefined) restoreModel(held)
   if (heldFacts !== undefined) restoreFacts(heldFacts)
   keepIdentity($, isCurrent)
@@ -1203,7 +1292,7 @@ async function pump($: EngineInterface): Promise<void> {
       now = await $.clock.now()
       // The registration's answer is reconciled against the client's agents, read while nothing else can be sent.
       if (report.event === 'session_start' && response?.ok === true) {
-        const asked = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
+        const asked = subagents()
         const { order, rows } = await agentList($)
         if (rows !== undefined) listed = { rows, asked, order }
       }
@@ -1325,10 +1414,10 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     acknowledged($, record, report, answer, now, listed)
     sessionAcknowledged($, config, {
       actionSequence: answer.action_sequence,
-      busy: model.agents.get(MAIN)?.state === 'busy',
+      busy: mainBusy(),
       now,
       report: acknowledgedKind(report),
-      turning: model.turning.has(MAIN),
+      turning: mainTurning(),
     }, () => void pump($))
     return
   }
@@ -1428,7 +1517,7 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
       // announce skips main, and an answer that omits main restates it, so only a subagent the mod holds joins. A
       // queued start or state means the mod holds a run that the answer's release predates, so the id stays out and
       // its release takes the ordinary path, behind that report.
-      if (id !== MAIN && model.agents.has(id) && !holdsRun(id)) markRouterReleased(id)
+      if (id !== MAIN && holdsAgent(id) && !holdsRun(id)) markRouterReleased(id)
     } else {
       takeRouterRelease(id)
       // The answer names the run a queued release ends, so the next run needs a start of its own, as for a start's
@@ -1613,7 +1702,7 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   // A later start that landed during the fence owns the identity, the bounds and the session it moves.
   if (!isCurrent()) return
   holdIdentity(own)
-  bashBounds = { defaultMs: milliseconds(defaultMs), maxMs: milliseconds(maxMs) }
+  holdBashBounds(defaultMs, maxMs)
   // An overtaken call read a session that the host has left, and the module can still hold the record of an
   // earlier one, which the registration below would send under these settings. So the start reads the session
   // again until a call installs or keeps a record. Each overtaken answer takes a move of the host, so this ends.
@@ -1657,14 +1746,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     if (r.drop === undefined && live() && heldRecord() === record && isRealPrompt(e.origin)) {
       // The router marks main busy on the prompt itself, so no state report goes with it.
       enqueue({ event: 'activity', agent_id: MAIN, kind: 'prompt' })
-      const main = mainAgent()
-      main.state = 'busy'
-      model.turning.add(MAIN)
-      // The person's return ends main's wait on every command its earlier turns started, still running or not, so a
-      // long-running one such as a dev server parks main only until then. A prompt typed into the running turn keeps
-      // the commands that turn started, since they are seconds old.
-      const keep = e.turnId === undefined ? new Set<string>() : model.current
-      dropCommands(main, (task) => !keep.has(task.id))
+      promptStarted(e.turnId !== undefined)
       void pump($)
     }
     if (live() && heldRecord() === record) void readSessionFacts($)
@@ -1680,10 +1762,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const pending = next(e)
     pending.catch(() => undefined)
     const now = await $.clock.now()
-    if (now - main.lastPresence >= PRESENCE_THROTTLE_MS) {
-      main.lastPresence = now
-      enqueue({ event: 'activity', agent_id: MAIN, kind: 'presence' })
-    }
+    if (presenceDue(main, now)) enqueue({ event: 'activity', agent_id: MAIN, kind: 'presence' })
     void pump($)
     return pending
   }).catch(($, e, next) => next(e))
@@ -1691,11 +1770,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   on('turn.step', async function* ($, e, next) {
     if (live()) {
       const agentId = (await attribute($, e.agentId))?.agentId
-      if (agentId !== undefined) {
-        // Only a loop's own step starts its agent's turn: a fork working for main neither starts nor ends main's.
-        if (agentId === (e.agentId === undefined ? MAIN : wireOf(e.agentId))) model.turning.add(agentId)
-        busy(agentId)
-      }
+      if (agentId !== undefined) turnStepped(agentId, e.agentId)
       void pump($)
     }
     return yield* next(e)
@@ -1731,35 +1806,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // Read through `field`, since a typed read throws on a result that is null or undefined, behind a spawn that ran.
     const agentId = field(r, 'agentId')
     if (live() && heldRecord() === record && typeof agentId === 'string') {
-      const parent = holder(e.parentAgentId) ?? MAIN
-      // A workflow's agent is a loop the client's list never names, so it works for its parent.
-      if (e.workflow !== undefined) {
-        model.unlisted.set(agentId, parent)
-      } else if (!model.displaced.has(agentId)) {
-        // A client id that lost its address in this load gets its spawn answer behind its run's end. The address
-        // belongs to the run that took it, so the late answer gives nothing and starts no run.
-        const address = field(r, 'teammateId')
-        if (typeof address === 'string') {
-          giveAddress(address, agentId, parent, ++model.order)
-          model.spawnedHolders.add(agentId)
-        }
-        const wire = wireOf(agentId)
-        spawned(agentId, wire, parent)
-        if (record !== undefined) {
-          // Claude Code picks a teammate's name, and the spawn's answer carries it ahead of the address's last `@`. The
-          // three facts that the set reads go on alone, so the mod copies no other member of the call, its prompt among
-          // them.
-          const at = typeof address === 'string' ? address.lastIndexOf('@') : -1
-          agentSpawned(wire, {
-            description: e.description,
-            name: at > 0 ? String(address).slice(0, at) : e.name,
-            subagentType: e.subagentType,
-          })
-          // An agent whose start is on its way gets its set at the start's acknowledgment. One whose own step reached
-          // the mod ahead of this answer, and which the router acknowledged since, gets the spawn's set as a change.
-          sendAgentFacts(record, wire, false)
-        }
-      }
+      spawnAnswered(record, e, r, agentId)
       void pump($)
     }
     return r
@@ -1768,9 +1815,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   on('turn.complete', async ($, e, next) => {
     if (live()) {
       if (e.agentId === undefined) {
-        model.turning.delete(MAIN)
-        model.current.clear()
-        rest(mainAgent())
+        mainTurnOver()
         mainTurnEnded()
         void readSessionFacts($)
       } else {
