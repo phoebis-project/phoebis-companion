@@ -230,7 +230,6 @@ export async function pump($: EngineInterface): Promise<void> {
       // throws the same way, so the one sign of either is this line: the backoff below retries all the same. The
       // message is the mod's own where the request limit passed, and otherwise the host's, which may quote the request,
       // so the key and any URL credentials leave it first.
-      response = undefined
       try {
         const reason = redactSecrets(errorText(error), config.key)
         say($, `the ${report.event} report could not be sent (${reason}), so the mod retries under its backoff ` +
