@@ -311,6 +311,81 @@ function dropFacts(): void {
   queue.reports = queue.reports.filter((queued) => !isFacts(queued))
 }
 
+function heldIdentity(): Identity | undefined {
+  return identity
+}
+
+function holdIdentity(own: Identity): void {
+  identity = own
+}
+
+function heldSettings(): Settings | undefined {
+  return settings
+}
+
+function holdSettings(resolved: Settings): void {
+  settings = resolved
+}
+
+function heldRecord(): SessionRecord | undefined {
+  return session
+}
+
+// The caller opens a record only behind a start that held an instance, and nothing takes the instance back.
+function openRecord(id: string): void {
+  session = {
+    id,
+    instance: (identity as Identity).instance,
+    sequence: 0,
+    generations: new Map(),
+    announced: new Set(),
+    routerReleased: new Set(),
+    stopped: false,
+  }
+}
+
+function stopRecord(): void {
+  if (session !== undefined) session.stopped = true
+}
+
+function leaseRenewed(at: number, wait: number): void {
+  if (session === undefined) return
+  session.heartbeatAt = at
+  session.heartbeatWait = wait
+}
+
+function setGeneration(agent: string, generation: number): void {
+  session?.generations.set(agent, generation)
+}
+
+function markAnnounced(agent: string): void {
+  session?.announced.add(agent)
+}
+
+function forgetAnnounced(agent: string): void {
+  session?.announced.delete(agent)
+}
+
+function markRouterReleased(agent: string): void {
+  session?.routerReleased.add(agent)
+}
+
+function takeRouterRelease(agent: string): boolean {
+  return session?.routerReleased.delete(agent) === true
+}
+
+function restoreRouterReleased(agents: readonly string[]): void {
+  if (session !== undefined) session.routerReleased = new Set(agents)
+}
+
+function conflictTold(): void {
+  if (session !== undefined) session.conflicted = true
+}
+
+function conflictOver(): void {
+  if (session !== undefined) session.conflicted = undefined
+}
+
 function backoff(attempt: number): number {
   return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] as number
 }
@@ -465,22 +540,23 @@ function release(agentId: string, keptBy?: string): void {
   // under the name takes the address.
   const holder = model.addresses.get(agentId)
   if (holder !== undefined) model.spawnedHolders.delete(holder)
-  const unsent = session !== undefined && !session.announced.has(agentId)
+  const record = heldRecord()
+  const unsent = record !== undefined && !record.announced.has(agentId)
   const earlier = releaseQueued(agentId)
   const known = model.agents.delete(agentId)
   model.turning.delete(agentId)
   model.released.add(agentId)
   // The router named this run released already, so a report would only announce the agent anew and hold its slot
   // for one more cache TTL. A start or a state still queued gives the router a run again, so the release follows it.
-  const releasedByRouter = session?.routerReleased.delete(agentId) === true && !holdsRun(agentId)
-  if (!releasedByRouter && (known || session?.announced.has(agentId) === true)) report(agentId, 'released')
+  const releasedByRouter = takeRouterRelease(agentId) && !holdsRun(agentId)
+  if (!releasedByRouter && (known || record?.announced.has(agentId) === true)) report(agentId, 'released')
   // A run whose start the router has not acknowledged sent no set yet, so the set waits for that acknowledgment
   // beside the release this run queued. A release that collapsed into an earlier one ends a run whose start never
   // left, so the earlier release keeps what it holds.
   const ending = earlier ? undefined : queuedRelease(agentId)
   agentLeft(agentId, unsent ? ending : undefined)
   // A released agent that resumes under its id is announced again, which restarts it on the router.
-  session?.announced.delete(agentId)
+  forgetAnnounced(agentId)
   for (const owner of [...model.agents.values()]) {
     if (owner.id !== keptBy && owner.open.has(agentId)) change(owner, () => owner.open.delete(agentId))
   }
@@ -673,7 +749,7 @@ function adopt(agentId: string, info: AgentInfo, state: AgentRecord['state']): A
   // A step that reached the mod before the client's list named the agent counted it for main until now.
   model.unlisted.delete(info.id)
   model.released.delete(agentId)
-  session?.routerReleased.delete(agentId)
+  takeRouterRelease(agentId)
   model.agents.set(agentId, agent)
   const owner = model.agents.get(parent) ?? mainAgent()
   change(owner, () => owner.open.set(agentId, { id: agentId, kind: 'subagent' }))
@@ -704,11 +780,11 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
     const id = held ?? MAIN
     return { agentId: id, heldBy: model.addresses.get(id) }
   }
-  const record = session
+  const record = heldRecord()
   const first = await agentList($)
   // The list answers for the session that asked. Under a session a clear or a resume put in its place, an adoption
   // would start the earlier session's agent on the router, so the event counts for no agent.
-  if (session !== record) return undefined
+  if (heldRecord() !== record) return undefined
   let listed = first.rows
   // An answer that was asked ahead of the arrival which gave the address says nothing about the holder, so the compare
   // holds the move of the event's own live row back. One more read, asked behind that arrival, settles the row in this
@@ -716,7 +792,7 @@ async function attribute($: EngineInterface, agentId: string | undefined): Promi
   // the event counts for no agent.
   if (listed !== undefined && noteTeammates(listed, first.order).has(agentId)) {
     const second = await agentList($)
-    if (session !== record || second.rows === undefined) return undefined
+    if (heldRecord() !== record || second.rows === undefined) return undefined
     noteTeammates(second.rows, second.order)
     listed = second.rows
     // A second answer without the event's row says nothing of the run that the first answer listed live, so the event
@@ -784,7 +860,7 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       const task = field(result, 'backgroundTaskId')
       if (typeof task !== 'string') return
       const now = await $.clock.now()
-      if (session !== record) return
+      if (heldRecord() !== record) return
       const owner = model.agents.get(agentId)
       if (owner === undefined) return
       // A new run under a teammate's name takes the address, and the earlier run's command is not its work.
@@ -802,7 +878,7 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       if (typeof id !== 'string' || typeof expression !== 'string') return
       const repeats = typeof recurring === 'boolean' ? recurring : true
       const now = await $.clock.now()
-      if (session !== record) return
+      if (heldRecord() !== record) return
       const wakeAt = nextFireAt(expression, now, id, repeats)
       if (wakeAt === undefined) return
       const cron: Cron = { id, wakeAt, recurring: repeats, expression, createdAt: now }
@@ -815,7 +891,7 @@ async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallIn
       const delay = field(result, 'clampedDelaySeconds')
       if (!stop && typeof wakeAt !== 'number') return
       const now = await $.clock.now()
-      if (session !== record) return
+      if (heldRecord() !== record) return
       change(mainAgent(), () => {
         // The client cancels every pending wakeup when the model reschedules the loop or stops it.
         for (const id of [...model.crons.keys()]) if (id.startsWith(WAKEUP)) model.crons.delete(id)
@@ -875,11 +951,11 @@ async function turnEnded($: EngineInterface, clientId: string): Promise<void> {
   const wire = wireOf(clientId)
   const ended = model.agents.get(wire)
   model.turning.delete(wire)
-  const record = session
+  const record = heldRecord()
   const { order, rows: listed } = await agentList($)
   // The list answers for the session that asked. Under a session that a clear or a resume put in its place, the answer
   // would move that session's addresses and end its turns.
-  if (session !== record) return
+  if (heldRecord() !== record) return
   // An answer that arrives behind a step of the agent's next turn, or behind another record under the id, describes a
   // turn that is over. It rests and releases nothing, since a release ends the pins of an agent that runs. A step or a
   // registration can give the client id its address while the read is out, and the agent's next turn then runs under
@@ -917,11 +993,11 @@ async function reconcile($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   // The list describes the agents the mod held when it asked: one spawned or resumed while the answer was out is
   // not in it, and a session replaced meanwhile is not the one it describes.
-  const record = session
+  const record = heldRecord()
   const candidates = [...model.agents.values()].filter((agent) => agent.id !== MAIN)
   const { order, rows } = await agentList($)
   // An unreadable list judges nothing, so each agent stays as held until a later tick reads the list.
-  if (rows === undefined || session !== record) return
+  if (rows === undefined || heldRecord() !== record) return
   const listed = rowsByWire(rows, order)
   // A loop judged unlisted that the list names now is an agent, so its next event is judged again.
   for (const id of [...model.unlisted.keys()]) if (rows.some((agent) => agent.id === id)) model.unlisted.delete(id)
@@ -977,7 +1053,7 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     if (model.released.has(id)) {
       if (!releaseQueued(id)) {
         report(id, 'released')
-        session?.announced.delete(id)
+        forgetAnnounced(id)
       }
       continue
     }
@@ -988,7 +1064,7 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
       live.push({ id, info })
     } else {
       report(id, 'released')
-      session?.announced.delete(id)
+      forgetAnnounced(id)
     }
   }
   const resting: AgentRecord[] = []
@@ -1006,10 +1082,10 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     if (held.has(agent.id)) continue
     // The router released this run and its record left the engine, so announcing the agent again would hold a slot
     // for a run the router already ended. Its next report starts it anew.
-    if (session?.routerReleased.has(agent.id) === true) continue
+    if (heldRecord()?.routerReleased.has(agent.id) === true) continue
     // The router creates main with the registration, so an answer without it only needs main's state.
     if (agent.id !== MAIN) {
-      session?.announced.delete(agent.id)
+      forgetAnnounced(agent.id)
       enqueue({ event: 'agent_start', agent_id: agent.id })
     }
     restate(agent)
@@ -1084,7 +1160,7 @@ function snapshotModel(record: SessionRecord): SavedModel {
   }
 }
 
-function restoreModel(saved: SavedModel, sessionRecord: SessionRecord): void {
+function restoreModel(saved: SavedModel): void {
   // A restored teammate's events then count for it ahead of the first read of the client's list.
   for (const agent of saved.agents) if (agent.clientId !== undefined) model.addresses.set(agent.id, agent.clientId)
   model.agents = new Map(saved.agents.map((agent) => {
@@ -1095,7 +1171,7 @@ function restoreModel(saved: SavedModel, sessionRecord: SessionRecord): void {
   }))
   model.crons = new Map(saved.crons.map((cron) => [cron.id, { ...cron }]))
   model.released = new Set(saved.released)
-  sessionRecord.routerReleased = new Set(saved.routerReleased)
+  restoreRouterReleased(saved.routerReleased)
   mainAgent()
 }
 
@@ -1127,7 +1203,7 @@ function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => 
 }
 
 async function writeLink($: EngineInterface): Promise<void> {
-  const record = session
+  const record = heldRecord()
   if (record === undefined) return
   // The three snapshots are taken in one step, so the values describe one moment.
   const work = snapshotModel(record)
@@ -1143,7 +1219,7 @@ async function writeLink($: EngineInterface): Promise<void> {
   // The host keeps its state per session, and a clear or a resume moves it with no start, so a pump can run for a
   // record that the host or the module has left. Its values then stay out of the state of the session the host is in,
   // where they would replace that session's own. The one read serves each write and runs inside their limit.
-  const here = guarded(() => $.session.id()).then((id) => id === record.id && session === record)
+  const here = guarded(() => $.session.id()).then((id) => id === record.id && heldRecord() === record)
   const writeHere = async (write: () => Promise<unknown>): Promise<boolean> => {
     if (!await here) return false
     await write()
@@ -1193,7 +1269,7 @@ function keepIdentity($: EngineInterface, isCurrent: () => boolean): void {
   fenceWrites = fenceWrites.then(() => guarded(async () => {
     const { value: held } = await $.state.get(IDENTITY_REF)
     // Taken behind the read, so the instance a start assigned meanwhile is the one written.
-    const own = identity
+    const own = heldIdentity()
     if (own === undefined || (held !== undefined && held.instance === own.instance)) return
     if (isCurrent()) await $.state.set(IDENTITY_REF, own)
   }))
@@ -1208,8 +1284,11 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   // The record moves only for a prompt or a start that is still current at each decision, since a start can lose its
   // currency while it waits. A stopped record under the current id is a conversation resumed after the session_end
   // closed it, so a current caller revives it.
-  const kept = (): boolean => !isCurrent() || (session?.id === id && !session.stopped)
-  if (kept() || identity === undefined) return false
+  const kept = (): boolean => {
+    const record = heldRecord()
+    return !isCurrent() || (record?.id === id && !record.stopped)
+  }
+  if (kept() || heldIdentity() === undefined) return false
   const mine = ++transitions
   newestTransition = id
   // The same id in the same process is a reload of the module or a resume after its end, and the host still holds
@@ -1231,15 +1310,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   // id moves the record as this one does, so the first to land installs it and the other finds it kept.
   if (mine !== transitions && newestTransition !== id) return true
   if (kept()) return false
-  session = {
-    id,
-    instance: identity.instance,
-    sequence: 0,
-    generations: new Map(),
-    announced: new Set(),
-    routerReleased: new Set(),
-    stopped: false,
-  }
+  openRecord(id)
   restart(startReport())
   deferredTracks = new Map()
   savedModel = undefined
@@ -1248,7 +1319,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   resetFacts(id)
   followSession(id, heldCursor?.seq)
   Object.assign(model, freshModel())
-  if (held !== undefined) restoreModel(held, session)
+  if (held !== undefined) restoreModel(held)
   if (heldFacts !== undefined) restoreFacts(heldFacts)
   keepIdentity($, isCurrent)
   return false
@@ -1282,7 +1353,7 @@ function nextReport(now: number): number {
   // An agent's facts go out only once the router acknowledged the agent on this registration, so a report restored
   // behind a new registration waits for its agent's start as a new one does.
   return reports.findIndex((report) => isFacts(report) && !waits(report) &&
-    (report.event !== 'agent_facts' || session?.announced.has(report.agent_id) === true))
+    (report.event !== 'agent_facts' || heldRecord()?.announced.has(report.agent_id) === true))
 }
 
 function ready(): { config: Settings; record: SessionRecord } | undefined {
@@ -1557,26 +1628,25 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
   now: number, listed: Listed | undefined): void {
   if (renewsLease(report) && ack.lease_expires_ms !== undefined) {
     const at = now + heartbeatInterval(ack.lease_expires_ms, now)
-    record.heartbeatAt = at
-    record.heartbeatWait = at - now
+    leaseRenewed(at, at - now)
     timer?.cancel()
     timer = $.clock.after(at - now, () => tick($))
   }
-  if (ack.request_generation !== undefined) record.generations.set(ack.agent_id ?? MAIN, ack.request_generation)
+  if (ack.request_generation !== undefined) setGeneration(ack.agent_id ?? MAIN, ack.request_generation)
   for (const { agent_id: id, request_generation: generation, state } of ack.agents ?? []) {
     if (generation === undefined) continue
-    record.generations.set(id, generation)
+    setGeneration(id, generation)
     if (state === 'released') {
-      record.announced.delete(id)
+      forgetAnnounced(id)
       // announce skips main, and an answer that omits main restates it, so only a subagent the mod holds joins. A
       // queued start or state means the mod holds a run that the answer's release predates, so the id stays out and
       // its release takes the ordinary path, behind that report.
-      if (id !== MAIN && model.agents.has(id) && !holdsRun(id)) record.routerReleased.add(id)
+      if (id !== MAIN && model.agents.has(id) && !holdsRun(id)) markRouterReleased(id)
     } else {
-      record.routerReleased.delete(id)
+      takeRouterRelease(id)
       // The answer names the run a queued release ends, so the next run needs a start of its own, as for a start's
       // answer below.
-      if (!releaseQueued(id)) record.announced.add(id)
+      if (!releaseQueued(id)) markAnnounced(id)
     }
   }
   // A start answered after its run ended leaves the agent unannounced, so the next run starts it again once the
@@ -1585,10 +1655,10 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
     deferredTracks.delete(report.agent_id)
     // An accepted start means the router holds the run live again, whatever answer named it released after the start
     // was queued.
-    record.routerReleased.delete(report.agent_id)
+    takeRouterRelease(report.agent_id)
     const at = queued().findIndex((queued) => isRelease(queued, report.agent_id))
     if (at < 0) {
-      record.announced.add(report.agent_id)
+      markAnnounced(report.agent_id)
       sendAgentFacts(record, report.agent_id, true)
     } else {
       // The run ended while its start was out, so the agent stays out of `announced` and its record is gone. The
@@ -1605,7 +1675,7 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
     if (record.conflicted === true && report.previous_instance_id !== undefined) {
       say($, `took over session ${record.id} from a silent instance`)
     }
-    record.conflicted = undefined
+    conflictOver()
   }
   // An acknowledgment resets the backoff of the kind it answers and leaves the other's.
   const track = trackOf(report)
@@ -1652,7 +1722,7 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       delay($, lifecycleTrack, now)
       reportFailed($, 'refused')
       if (record.conflicted !== true) {
-        record.conflicted = true
+        conflictTold()
         say($, `another instance reports session ${record.id}, so the start is retried once its lease lapses`)
       }
       return
@@ -1661,7 +1731,7 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       return
     case 'agent_exists':
       if (agent !== undefined) {
-        record.announced.add(agent)
+        markAnnounced(agent)
         deferredTracks.delete(agent)
       }
       reregister()
@@ -1672,14 +1742,14 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
         // A facts report never registers an agent. The router does not hold this one, so it counts as not acknowledged
         // from here on and what is queued for it goes. Its set goes out whole behind its next acknowledged start, which
         // the agent's next lifecycle report brings.
-        record.announced.delete(agent)
+        forgetAnnounced(agent)
         dropAgentFacts(agent)
         agentRefused(agent)
         return
       }
-      record.announced.delete(agent)
+      forgetAnnounced(agent)
       // The recovery start gives the router a run again, as announce's start does.
-      record.routerReleased.delete(agent)
+      takeRouterRelease(agent)
       requeueBehindStart(report, agent)
       return
     case 'stale_request_generation':
@@ -1687,7 +1757,7 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
         reregister()
         return
       }
-      record.generations.set(agent, generation)
+      setGeneration(agent, generation)
       if (!resent.has(report)) {
         resent.add(report)
         requeue(report)
@@ -1698,8 +1768,8 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
         reregister()
         return
       }
-      record.generations.set(agent, generation)
-      record.announced.delete(agent)
+      setGeneration(agent, generation)
+      forgetAnnounced(agent)
       return
   }
 }
@@ -1716,7 +1786,7 @@ function tick($: EngineInterface): void {
   void (async () => {
     try {
       if (!active()) return
-      const record = session
+      const record = heldRecord()
       const due = record?.heartbeatAt
       const id = await limitedRead($, () => $.session.id())
       if (id === undefined) {
@@ -1724,7 +1794,7 @@ function tick($: EngineInterface): void {
         // interval later. An acknowledgment that moved the heartbeat while the read was out set a newer timer, which
         // stands.
         const wait = record?.heartbeatWait
-        if (record !== undefined && session === record && !record.stopped && record.heartbeatAt === due &&
+        if (record !== undefined && heldRecord() === record && !record.stopped && record.heartbeatAt === due &&
           wait !== undefined) {
           timer?.cancel()
           timer = $.clock.after(wait, () => tick($))
@@ -1733,11 +1803,12 @@ function tick($: EngineInterface): void {
       }
       // A tick serves the record the host still holds. An id that is not the record's was read across a clear or a
       // resume, and neither raises a start, so the tick leaves the new conversation to its first prompt.
-      if (session?.id !== id) return
+      if (heldRecord()?.id !== id) return
       // A failed reconcile must not cost the lease, so the heartbeat goes out either way.
       if (live()) await reconcile($).catch(() => undefined)
       // A heartbeat renews a lease the router granted, so a session still waiting for its registration sends none.
-      if (session !== undefined && !session.stopped && session.heartbeatAt !== undefined) {
+      const present = heldRecord()
+      if (present !== undefined && !present.stopped && present.heartbeatAt !== undefined) {
         enqueue({ event: 'heartbeat' })
       }
     } catch {
@@ -1846,7 +1917,7 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   ])
   // A later start that landed during the fence owns the identity, the bounds and the session it moves.
   if (!isCurrent()) return
-  identity = own
+  holdIdentity(own)
   bashBounds = { defaultMs: milliseconds(defaultMs), maxMs: milliseconds(maxMs) }
   // An overtaken call read a session that the host has left, and the module can still hold the record of an
   // earlier one, which the registration below would send under these settings. So the start reads the session
@@ -1858,7 +1929,8 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   // One step with no await, so no report goes out under these settings ahead of the registration. Its acknowledgment
   // is what schedules the heartbeat, so the session registers again whatever ended the previous settings, and a
   // registered session's repeat is idempotent on the router.
-  const replaced = settings !== undefined && (settings.url !== resolved.url || settings.key !== resolved.key)
+  const earlier = heldSettings()
+  const replaced = earlier !== undefined && (earlier.url !== resolved.url || earlier.key !== resolved.key)
   if (replaced) {
     // A set queued for the earlier router would reach this one ahead of the set its registration reads. Each dropped
     // set stays owed, so the registration's whole sends state the present sets.
@@ -1867,8 +1939,8 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   // The session route's refusal of the earlier key, the kept read and a read that is out belong to the settings before.
   // A report refused with a 401 clears the settings and keeps the record, so a start behind it, with nothing to
   // compare, reads the session anew too.
-  if (replaced || settings === undefined) resetSession($)
-  settings = resolved
+  if (replaced || earlier === undefined) resetSession($)
+  holdSettings(resolved)
   reregister()
   void pump($)
 }
@@ -1891,9 +1963,9 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     void pump($)
     // A prompt a hook beneath drops never starts a turn, and one whose chain finishes after a clear or a resume
     // replaced the session belongs to the session it was typed into.
-    const record = session
+    const record = heldRecord()
     const r = await next(e)
-    if (r.drop === undefined && live() && session === record && isRealPrompt(e.origin)) {
+    if (r.drop === undefined && live() && heldRecord() === record && isRealPrompt(e.origin)) {
       // The router marks main busy on the prompt itself, so no state report goes with it.
       enqueue({ event: 'activity', agent_id: MAIN, kind: 'prompt' })
       const main = mainAgent()
@@ -1906,7 +1978,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
       dropCommands(main, (task) => !keep.has(task.id))
       void pump($)
     }
-    if (live() && session === record) void readSessionFacts($)
+    if (live() && heldRecord() === record) void readSessionFacts($)
     return r
   }).catch(($, e, next) => next(e))
 
@@ -1955,9 +2027,9 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     }
     // A clear or a resume while the tool runs replaces the session, and the result then belongs to the one that
     // started it, not to the session reporting now.
-    const record = session
+    const record = heldRecord()
     const r = await next(e)
-    if (live() && session === record && r.deny === undefined && counted !== undefined) {
+    if (live() && heldRecord() === record && r.deny === undefined && counted !== undefined) {
       await toolRan($, counted.agentId, e, r.result, counted.heldBy, record)
       void pump($)
     }
@@ -1965,11 +2037,11 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
-    const record = session
+    const record = heldRecord()
     const r = await next(e)
     // Read through `field`, since a typed read throws on a result that is null or undefined, behind a spawn that ran.
     const agentId = field(r, 'agentId')
-    if (live() && session === record && typeof agentId === 'string') {
+    if (live() && heldRecord() === record && typeof agentId === 'string') {
       const parent = holder(e.parentAgentId) ?? MAIN
       // A workflow's agent is a loop the client's list never names, so it works for its parent.
       if (e.workflow !== undefined) {
@@ -2045,7 +2117,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const held = reporting()
     // The record stops also where no settings stand, as behind a report refused with a 401, so a start under the same
     // id revives it and follows the session again.
-    if (session !== undefined) session.stopped = true
+    stopRecord()
     if (held !== undefined) {
       const { config, record } = held
       emptyQueue()
