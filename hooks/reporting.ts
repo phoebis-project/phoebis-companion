@@ -151,12 +151,6 @@ type Backoff = { attempt: number; retryAt?: number }
 type Queue = {
   reports: Report[]
   inFlight?: { report: Report }
-  lifecycle: Backoff
-  // A facts report that failed waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
-  facts: Backoff
-  // The agents whose start the router refused for its agent limit, each with its own retry time and attempt count:
-  // their reports wait in order while the heartbeats and the other agents' reports go on.
-  deferred: Map<string, Backoff>
 }
 
 const PRESENCE_THROTTLE_MS = 60000
@@ -222,7 +216,13 @@ let bashBounds: { defaultMs?: number; maxMs?: number } = {}
 // The code of the registration's last refusal, while nothing else has been answered since.
 let startRefusal: unknown
 let session: SessionRecord | undefined
-const queue: Queue = { reports: [], lifecycle: { attempt: 0 }, facts: { attempt: 0 }, deferred: new Map() }
+const queue: Queue = { reports: [] }
+const lifecycleTrack: Backoff = { attempt: 0 }
+// A facts report that failed waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
+const factsTrack: Backoff = { attempt: 0 }
+// The agents whose start the router refused for its agent limit, each with its own retry time and attempt count:
+// their reports wait in order while the heartbeats and the other agents' reports go on.
+let deferredTracks = new Map<string, Backoff>()
 let timer: Timer | undefined
 type RefusalHandler = (under: Settings) => void
 
@@ -260,6 +260,55 @@ function holdsRun(agent: string): boolean {
 
 function releaseQueued(agent: string): boolean {
   return queue.reports.some((queued) => isRelease(queued, agent))
+}
+
+function queued(): readonly Report[] {
+  return queue.reports
+}
+
+function queuedRelease(agent: string): Report | undefined {
+  return queue.reports.find((queued) => isRelease(queued, agent))
+}
+
+function enqueue(report: Report): void {
+  queue.reports = collapse(queue.reports, report)
+}
+
+function requeue(report: Report): void {
+  queue.reports = restore(queue.reports, report)
+}
+
+function requeueBehindStart(report: Report, agent: string): void {
+  queue.reports = ahead(restore(queue.reports, report), agent)
+}
+
+function restart(report: Report): void {
+  queue.reports = collapse([], report)
+}
+
+function insert(at: number, report: Report): void {
+  queue.reports.splice(at, 0, report)
+}
+
+function take(at: number): Report {
+  const [report] = queue.reports.splice(at, 1) as [Report]
+  return report
+}
+
+function fly(report: Report): void {
+  queue.inFlight = { report }
+}
+
+function landed(): void {
+  queue.inFlight = undefined
+}
+
+function dropAgentFacts(agent: string): void {
+  queue.reports = queue.reports.filter((queued) => !sameAgent(queued, 'agent_facts', agent))
+}
+
+function dropFacts(): void {
+  queue.reports = queue.reports.filter((queued) => !isFacts(queued))
 }
 
 function backoff(attempt: number): number {
@@ -361,17 +410,21 @@ function announce(agentId: string): void {
   // A start in flight announces the run a queued release ends, so the next run needs a start of its own.
   const releasing = releaseQueued(agentId)
   if (flying !== undefined && sameAgent(flying, 'agent_start', agentId) && !releasing) return
-  queue.reports = collapse(queue.reports, { event: 'agent_start', agent_id: agentId })
+  enqueue({ event: 'agent_start', agent_id: agentId })
   session.routerReleased.delete(agentId)
+}
+
+function queueState(agentId: string, state: AgentRecord['state'], park: Park | undefined): void {
+  if (!live()) return
+  announce(agentId)
+  const body: Extract<Report, { event: 'state' }> = { event: 'state', agent_id: agentId, ...park, state }
+  enqueue(body)
 }
 
 function report(agentId: string, state: AgentRecord['state'], park?: Park): void {
   const agent = model.agents.get(agentId)
   if (agent !== undefined) agent.state = state
-  if (!live()) return
-  announce(agentId)
-  const body: Extract<Report, { event: 'state' }> = { event: 'state', agent_id: agentId, ...park, state }
-  queue.reports = collapse(queue.reports, body)
+  queueState(agentId, state, park)
 }
 
 // A subagent rests parked on its own open work or not at all: with nothing open, its work went back to its parent.
@@ -424,7 +477,7 @@ function release(agentId: string, keptBy?: string): void {
   // A run whose start the router has not acknowledged sent no set yet, so the set waits for that acknowledgment
   // beside the release this run queued. A release that collapsed into an earlier one ends a run whose start never
   // left, so the earlier release keeps what it holds.
-  const ending = earlier ? undefined : queue.reports.find((queued) => isRelease(queued, agentId))
+  const ending = earlier ? undefined : queuedRelease(agentId)
   agentLeft(agentId, unsent ? ending : undefined)
   // A released agent that resumes under its id is announced again, which restarts it on the router.
   session?.announced.delete(agentId)
@@ -957,7 +1010,7 @@ function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefined): voi
     // The router creates main with the registration, so an answer without it only needs main's state.
     if (agent.id !== MAIN) {
       session?.announced.delete(agent.id)
-      queue.reports = collapse(queue.reports, { event: 'agent_start', agent_id: agent.id })
+      enqueue({ event: 'agent_start', agent_id: agent.id })
     }
     restate(agent)
   }
@@ -995,8 +1048,8 @@ function startReport(previousInstance?: string): Report {
 }
 
 function reregister(): void {
-  if (!queue.reports.some((queued) => queued.event === 'session_start')) {
-    queue.reports = collapse(queue.reports, startReport())
+  if (!queued().some((queued) => queued.event === 'session_start')) {
+    enqueue(startReport())
   }
 }
 
@@ -1187,8 +1240,8 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
     routerReleased: new Set(),
     stopped: false,
   }
-  queue.reports = collapse([], startReport())
-  queue.deferred = new Map()
+  restart(startReport())
+  deferredTracks = new Map()
   savedModel = undefined
   savedSets = undefined
   savedCursorText = undefined
@@ -1203,7 +1256,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
 
 // The set a run left stands right ahead of the run's release and goes in the lifecycle's order, since the router
 // holds the run only until that release.
-function closingAt(reports: Report[], at: number): boolean {
+function closingAt(reports: readonly Report[], at: number): boolean {
   const report = reports[at]
   const next = reports[at + 1]
   return report?.event === 'agent_facts' && next !== undefined && isRelease(next, report.agent_id)
@@ -1215,12 +1268,12 @@ function closingAt(reports: Report[], at: number): boolean {
 // refused for its limit waits for that agent's retry time, so the agent's reports keep their order while everything
 // else proceeds.
 function nextReport(now: number): number {
-  const reports = queue.reports
+  const reports = queued()
   const waits = (report: Report): boolean => {
     const agent = agentOf(report)
-    return agent !== undefined && waiting(queue.deferred.get(agent), now)
+    return agent !== undefined && waiting(deferredTracks.get(agent), now)
   }
-  const factsWait = waiting(queue.facts, now)
+  const factsWait = waiting(factsTrack, now)
   // A closing set's one try comes whatever another facts report's retry time, since the release behind it ends
   // what it describes. A set sent once already waits under the facts backoff, so the release passes it.
   const first = reports.findIndex((report, at) => !waits(report) &&
@@ -1241,7 +1294,7 @@ async function pump($: EngineInterface): Promise<void> {
     await persistModel($)
     if (ready() === undefined) return
     const sentAt = await $.clock.now()
-    if (waiting(queue.lifecycle, sentAt)) return
+    if (waiting(lifecycleTrack, sentAt)) return
     const held = ready()
     if (held === undefined) return
     const at = nextReport(sentAt)
@@ -1249,9 +1302,9 @@ async function pump($: EngineInterface): Promise<void> {
     // A session.start can replace or clear the settings while the request is out, so the catch reads the key this
     // request carried from here and cannot throw on a cleared one.
     const { config, record } = held
-    const [report] = queue.reports.splice(at, 1) as [Report]
+    const report = take(at)
     if (report.event === 'agent_facts') agentFactsTried.add(report)
-    queue.inFlight = { report }
+    fly(report)
     const body = buildBody(record, report, sentAt)
     let response: HttpResponse | undefined
     try {
@@ -1269,7 +1322,7 @@ async function pump($: EngineInterface): Promise<void> {
           'unless the session ends first', { to: 'debug' })
       } catch {
         // A host that refuses the log call, or an error value that cannot become a string, must not stop the pump,
-        // since a throw here would leave queue.inFlight set for the process.
+        // since a throw here would leave the report in flight for the process.
       }
     }
     let now: number
@@ -1283,7 +1336,7 @@ async function pump($: EngineInterface): Promise<void> {
         if (rows !== undefined) listed = { rows, asked, order }
       }
     } finally {
-      queue.inFlight = undefined
+      landed()
     }
     // A /clear or a /resume replaced the session while the request was out, so the answer speaks for a session
     // the mod no longer reports. A start that cleared the settings or set other values meanwhile abandoned the report
@@ -1320,7 +1373,7 @@ async function readSessionFacts($: EngineInterface): Promise<void> {
   if (!sameReporting(reporting(), record, config)) return
   const report = sessionReport(read)
   if (report === undefined) return
-  queue.reports = collapse(queue.reports, report)
+  enqueue(report)
   void pump($)
 }
 
@@ -1330,7 +1383,7 @@ async function readSessionFacts($: EngineInterface): Promise<void> {
 function sendAgentFacts(record: SessionRecord, id: string, whole: boolean): void {
   if (id === MAIN || !record.announced.has(id)) return
   const report = agentReport(id, whole)
-  if (report !== undefined) queue.reports = collapse(queue.reports, report)
+  if (report !== undefined) enqueue(report)
 }
 
 type AnsweredAgent = { agent_id: string; state: unknown; request_generation?: number; park?: Park }
@@ -1395,7 +1448,7 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   // while the lease is renewed and the other agents report.
   if (response !== undefined && response.status === 429 && report.event === 'agent_start' &&
     answerOf(response.text).code === 'agent_limit') {
-    queue.reports = restore(queue.reports, report)
+    requeue(report)
     deferAgent($, report.agent_id, now)
     return
   }
@@ -1476,11 +1529,11 @@ function delay($: EngineInterface, track: Backoff, now: number): void {
 
 // A facts report waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
 function trackOf(report: Report): Backoff {
-  return isFacts(report) ? queue.facts : queue.lifecycle
+  return isFacts(report) ? factsTrack : lifecycleTrack
 }
 
 function retryLater($: EngineInterface, report: Report, now: number, mark: Parameters<typeof reportFailed>[1]): void {
-  queue.reports = restore(queue.reports, report)
+  requeue(report)
   delay($, trackOf(report), now)
   reportFailed($, mark)
 }
@@ -1495,8 +1548,8 @@ function waiting(track: Backoff | undefined, now: number): boolean {
 }
 
 function deferAgent($: EngineInterface, agent: string, now: number): void {
-  const track = queue.deferred.get(agent) ?? { attempt: 0 }
-  queue.deferred.set(agent, track)
+  const track = deferredTracks.get(agent) ?? { attempt: 0 }
+  deferredTracks.set(agent, track)
   delay($, track, now)
 }
 
@@ -1529,24 +1582,24 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
   // A start answered after its run ended leaves the agent unannounced, so the next run starts it again once the
   // queued release went out.
   if (report.event === 'agent_start') {
-    queue.deferred.delete(report.agent_id)
+    deferredTracks.delete(report.agent_id)
     // An accepted start means the router holds the run live again, whatever answer named it released after the start
     // was queued.
     record.routerReleased.delete(report.agent_id)
-    const at = queue.reports.findIndex((queued) => isRelease(queued, report.agent_id))
+    const at = queued().findIndex((queued) => isRelease(queued, report.agent_id))
     if (at < 0) {
       record.announced.add(report.agent_id)
       sendAgentFacts(record, report.agent_id, true)
     } else {
       // The run ended while its start was out, so the agent stays out of `announced` and its record is gone. The
       // router holds the run until the queued release arrives, and the set the run left goes right ahead of it.
-      const last = closingReport(queue.reports[at] as Report)
-      if (last !== undefined) queue.reports.splice(at, 0, last)
+      const last = closingReport(queued()[at] as Report)
+      if (last !== undefined) insert(at, last)
     }
   }
   if (report.event === 'state' && report.state === 'released') {
     // The router ended the run, so it could only refuse what is still queued for it.
-    queue.reports = queue.reports.filter((queued) => !sameAgent(queued, 'agent_facts', report.agent_id))
+    dropAgentFacts(report.agent_id)
   }
   if (report.event === 'session_start') {
     if (record.conflicted === true && report.previous_instance_id !== undefined) {
@@ -1576,12 +1629,12 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
     case 'unknown_instance':
     case 'instance_ended':
     case 'stale_sequence':
-      queue.reports = restore(queue.reports, report)
+      requeue(report)
       reregister()
       if (report.event === 'session_start') {
         // A registration the router refuses again for the same reason would otherwise go out at once, round after
         // round, so the repeat waits the backoff.
-        if (repeated === refusal.code) delay($, queue.lifecycle, now)
+        if (repeated === refusal.code) delay($, lifecycleTrack, now)
         startRefusal = refusal.code
       }
       return
@@ -1589,14 +1642,14 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       // The router names a holder that ended or went silent, the one a takeover start replaces, so a holder named
       // after a takeover start already went out is the newer one to take over from.
       if (refusal.instance_id !== undefined) {
-        queue.reports = collapse(queue.reports, startReport(refusal.instance_id))
+        enqueue(startReport(refusal.instance_id))
         return
       }
       // A live holder's lease lapses unless it reports, and the router names it from then on, so the start waits
       // under the backoff rather than ending the session. No acknowledgment and no read arrive meanwhile, so the mark
       // tells that the line's figures age.
-      queue.reports = restore(queue.reports, report)
-      delay($, queue.lifecycle, now)
+      requeue(report)
+      delay($, lifecycleTrack, now)
       reportFailed($, 'refused')
       if (record.conflicted !== true) {
         record.conflicted = true
@@ -1604,12 +1657,12 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       }
       return
     case 'unknown_previous_instance':
-      queue.reports = collapse(queue.reports, startReport())
+      enqueue(startReport())
       return
     case 'agent_exists':
       if (agent !== undefined) {
         record.announced.add(agent)
-        queue.deferred.delete(agent)
+        deferredTracks.delete(agent)
       }
       reregister()
       return
@@ -1620,14 +1673,14 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
         // from here on and what is queued for it goes. Its set goes out whole behind its next acknowledged start, which
         // the agent's next lifecycle report brings.
         record.announced.delete(agent)
-        queue.reports = queue.reports.filter((queued) => !sameAgent(queued, 'agent_facts', agent))
+        dropAgentFacts(agent)
         agentRefused(agent)
         return
       }
       record.announced.delete(agent)
       // The recovery start gives the router a run again, as announce's start does.
       record.routerReleased.delete(agent)
-      queue.reports = ahead(restore(queue.reports, report), agent)
+      requeueBehindStart(report, agent)
       return
     case 'stale_request_generation':
       if (agent === undefined || generation === undefined) {
@@ -1637,7 +1690,7 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       record.generations.set(agent, generation)
       if (!resent.has(report)) {
         resent.add(report)
-        queue.reports = restore(queue.reports, report)
+        requeue(report)
       }
       return
     case 'agent_released':
@@ -1685,7 +1738,7 @@ function tick($: EngineInterface): void {
       if (live()) await reconcile($).catch(() => undefined)
       // A heartbeat renews a lease the router granted, so a session still waiting for its registration sends none.
       if (session !== undefined && !session.stopped && session.heartbeatAt !== undefined) {
-        queue.reports = collapse(queue.reports, { event: 'heartbeat' })
+        enqueue({ event: 'heartbeat' })
       }
     } catch {
       return
@@ -1809,7 +1862,7 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   if (replaced) {
     // A set queued for the earlier router would reach this one ahead of the set its registration reads. Each dropped
     // set stays owed, so the registration's whole sends state the present sets.
-    queue.reports = queue.reports.filter((queued) => !isFacts(queued))
+    dropFacts()
   }
   // The session route's refusal of the earlier key, the kept read and a read that is out belong to the settings before.
   // A report refused with a 401 clears the settings and keeps the record, so a start behind it, with nothing to
@@ -1842,7 +1895,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const r = await next(e)
     if (r.drop === undefined && live() && session === record && isRealPrompt(e.origin)) {
       // The router marks main busy on the prompt itself, so no state report goes with it.
-      queue.reports = collapse(queue.reports, { event: 'activity', agent_id: MAIN, kind: 'prompt' })
+      enqueue({ event: 'activity', agent_id: MAIN, kind: 'prompt' })
       const main = mainAgent()
       main.state = 'busy'
       model.turning.add(MAIN)
@@ -1868,7 +1921,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const now = await $.clock.now()
     if (now - main.lastPresence >= PRESENCE_THROTTLE_MS) {
       main.lastPresence = now
-      queue.reports = collapse(queue.reports, { event: 'activity', agent_id: MAIN, kind: 'presence' })
+      enqueue({ event: 'activity', agent_id: MAIN, kind: 'presence' })
     }
     void pump($)
     return pending
@@ -1995,7 +2048,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     if (session !== undefined) session.stopped = true
     if (held !== undefined) {
       const { config, record } = held
-      queue.reports = []
+      emptyQueue()
       const body = buildBody(record, { event: 'session_end' }, await $.clock.now())
       void post($, config, body).catch(() => undefined)
     }
