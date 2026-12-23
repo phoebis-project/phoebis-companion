@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.5
 
 - A registration or a heartbeat that something in front of the router answers with a status such as `404` goes out
   again under the backoff, and a session line that shows a row carries `companion: refused by the router` meanwhile. The
