@@ -55,7 +55,7 @@ export function holdsRun(agent: string): boolean {
 }
 
 export function releaseQueued(agent: string): boolean {
-  return queue.reports.some((queued) => isRelease(queued, agent))
+  return queuedRelease(agent) !== undefined
 }
 
 export function queued(): readonly Report[] {
