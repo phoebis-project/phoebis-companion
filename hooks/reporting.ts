@@ -27,7 +27,6 @@ import {
   emptyQueue,
   enqueue,
   field,
-  heldIdentity,
   heldRecord,
   heldSettings,
   holdIdentity,
@@ -82,7 +81,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
     const record = heldRecord()
     return !isCurrent() || (record?.id === id && !record.stopped)
   }
-  if (kept() || heldIdentity() === undefined) return false
+  if (kept()) return false
   const mine = ++transitions
   newestTransition = id
   // The same id in the same process is a reload of the module or a resume after its end, and the host still holds

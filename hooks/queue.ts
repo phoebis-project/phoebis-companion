@@ -198,12 +198,12 @@ export function buildBody(session: SessionRecord, report: Report, nowMs: number)
 }
 
 export function active(): boolean {
-  return settings !== undefined && identity !== undefined
+  return settings !== undefined
 }
 
 // The pair itself, so a caller sends with the values this checked rather than reading the module's variables again.
 export function reporting(): { config: Settings; record: SessionRecord } | undefined {
-  if (!active() || settings === undefined || session === undefined || session.stopped) return undefined
+  if (settings === undefined || session === undefined || session.stopped) return undefined
   return { config: settings, record: session }
 }
 
