@@ -1422,8 +1422,8 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
     return
   }
   if (response.status === 401) {
-    // A refused report stops every session of the process until a later start's check no longer refuses the key,
-    // since a retry would only fill the router's log.
+    // A report refused with a 401 stops every session of the process until a later start's check no longer refuses the
+    // key, since a retry would only fill the router's log.
     clearSettings()
     emptyQueue()
     timer?.cancel()
@@ -1812,8 +1812,8 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
     queue.reports = queue.reports.filter((queued) => !isFacts(queued))
   }
   // The session route's refusal of the earlier key, the kept read and a read that is out belong to the settings before.
-  // A refused report clears the settings and keeps the record, so a start behind it, with nothing to compare, reads the
-  // session anew too.
+  // A report refused with a 401 clears the settings and keeps the record, so a start behind it, with nothing to
+  // compare, reads the session anew too.
   if (replaced || settings === undefined) resetSession($)
   settings = resolved
   reregister()
@@ -1990,8 +1990,8 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // A /clear starts the next conversation with no start, so the ended one's line would stand above its prompt.
     leaveSession($)
     const held = reporting()
-    // The record stops also where no settings stand, as behind a refused report, so a start under the same id revives
-    // it and follows the session again.
+    // The record stops also where no settings stand, as behind a report refused with a 401, so a start under the same
+    // id revives it and follows the session again.
     if (session !== undefined) session.stopped = true
     if (held !== undefined) {
       const { config, record } = held
