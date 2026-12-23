@@ -1,8 +1,8 @@
 import type { AgentFactSet, Identity, SavedAgent, SavedCron, SavedTask, SessionFactSet } from '../types'
 import type { FactOptions } from './settings'
 
-// The rules the lifecycle computes with. Nothing here holds state: the session, the queue and the tracked work
-// belong to reporting.ts.
+// The rules the lifecycle computes with. Nothing here holds state: the session and the queue belong to queue.ts, and
+// the tracked work belongs to agents.ts.
 
 /** A kind of reported fact, by the option that switches it. */
 export type FactKind = keyof FactOptions

@@ -8,7 +8,7 @@ import type { FactOptions } from './settings'
 
 // The facts the mod reports for display: the options, each agent's sets, the session's set, the closing sets, the
 // titles seen and the reads. The module queues nothing, sends nothing and writes no host state. Where a set goes out it
-// answers a report, which the reporting module queues in the same step, so each order of the queue and each state call
+// answers a report, which queue.ts or wire.ts queues in the same step, so each order of the queue and each state call
 // has one owner.
 
 export type SessionFactsRead = { number: number; set: SessionFactSet }
