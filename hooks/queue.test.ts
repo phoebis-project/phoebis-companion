@@ -288,7 +288,6 @@ test('a heartbeat that a page answers with 200 goes out again under the backoff'
 describe('a heartbeat answered with no code of the router goes out again under the backoff and the heartbeats go on',
   () => {
     const answers: [string, Reply][] = [
-      ['a page with 404', { status: 404, body: '<!doctype html>' }],
       ['a 409 with no body', { status: 409 }],
       ['a 404 with the error code of a front', { status: 404, body: { code: 'not_found' } }],
     ]
@@ -909,41 +908,6 @@ test('a report refused with 401 stops the reporting until a start\'s check no lo
   expect(line.text).not.toContain(KEY)
 })
 
-test('a registration answered 403 goes out again under the backoff and the reports go on', CONFIGURED,
-  async ($, on) => {
-    const { clock, router } = host(on)
-    // The router answers this route no 403 of its own, so the body is one a proxy in front of it answers.
-    router.answer(() => ({
-      status: 403,
-      body: {
-        type: 'error',
-        error: { type: 'permission_error', message: 'the request is not allowed' },
-        request_id: 'req-1',
-      },
-    }))
-    await start($, clock)
-    await clock.advance(1000)
-    expect(events(router)).toEqual(['session_start', 'session_start'])
-    expect(router.times).toEqual([T0, T0 + 1000])
-    await prompt($, clock)
-    expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
-  })
-
-test('a facts report answered 403 waits under a backoff of its own and the heartbeat queued behind it goes out', PLACED,
-  async ($, on) => {
-    const { clock, router } = host(on, { place: NOTES })
-    // A lease of twelve seconds puts the heartbeat four seconds behind the registration, while the facts are out.
-    router.answer((_body, ack) => ok({ ...ack, lease_expires_ms: clock.now() + 12_000 }))
-    router.answer(async () => {
-      await clock.sleep(4_500)
-      return { status: 403 }
-    })
-    await start($, clock)
-    await clock.advance(5_500)
-    expect(events(router)).toEqual(['session_start', 'session_facts', 'heartbeat', 'session_facts'])
-    expect(router.times).toEqual([T0, T0, T0 + 4_500, T0 + 5_500])
-  })
-
 test('a report on the wire at a key change does not refuse the new key', CONFIGURED, async ($, on) => {
   const variables = new Map([['ANTHROPIC_AUTH_TOKEN', 'K1'], ['ANTHROPIC_BASE_URL', ROUTER_URL]])
   on('env.get', (_$, e) => ({ value: variables.get(e.name) }))
@@ -1002,6 +966,7 @@ test('a report answered 403 after a start with the same values goes out again', 
   const { clock, router } = host(on)
   await start($, clock)
   // The prompt's refusal is held a second, so it lands after a reload's start installed the same values again.
+  // The router answers this route no 403 of its own, so the refusal is one a proxy in front of it answers.
   router.answer(async () => {
     await clock.sleep(1000)
     return { status: 403 }

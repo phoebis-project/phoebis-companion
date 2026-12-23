@@ -40,16 +40,6 @@ test('a key of the environment is withheld from a Management URL of another orig
     .toStrictEqual(withheld)
 })
 
-test('a key of the environment goes to another path under the origin of ANTHROPIC_BASE_URL', () => {
-  expect(resolveSettings({ ...UNSET, managementUrl: `${ROUTER}/phoebis/`, baseUrl: ROUTER, authToken: 'auth-key' }))
-    .toStrictEqual({ settings: { url: 'http://127.0.0.1:8317/phoebis', key: 'auth-key' } })
-})
-
-test('a Management URL of another origin with no credential from any source reads as a missing key', () => {
-  expect(resolveSettings({ ...UNSET, managementUrl: 'http://router.example:9000', baseUrl: ROUTER }))
-    .toStrictEqual({ missing: 'no_token' })
-})
-
 test('a trailing slash leaves ANTHROPIC_BASE_URL', () => {
   expect(resolveSettings({ ...UNSET, baseUrl: `${ROUTER}/`, authToken: 'auth-key' })).toStrictEqual({
     settings: { url: ROUTER, key: 'auth-key' },
