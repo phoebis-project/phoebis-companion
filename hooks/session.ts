@@ -61,7 +61,8 @@ type Following = {
   readMark: Mark | undefined
   /**
    * The settings and the save of the last acknowledgment that carried a sequence, which the open of the dialog reads
-   * under. Undefined behind a refused report, so a press sends no read under a key that the router refused.
+   * under. Undefined behind a refused report until the next acknowledgment, so a press sends no read to a router that
+   * refuses the reports of the session.
    */
   link: { config: Settings; persist: () => void } | undefined
 }
