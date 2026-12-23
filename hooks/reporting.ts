@@ -945,6 +945,20 @@ function startReport(previousInstance?: string): Report {
   return previousInstance === undefined ? start : { ...start, previous_instance_id: previousInstance }
 }
 
+function installWire(refused: RefusalHandler, warming: boolean): void {
+  onRefused = refused
+  cacheWarming = warming
+}
+
+function registerAnew(): void {
+  restart(startReport())
+  deferredTracks = new Map()
+}
+
+function stopHeartbeat(): void {
+  timer?.cancel()
+}
+
 function reregister(): void {
   if (!queued().some((queued) => queued.event === 'session_start')) {
     enqueue(startReport())
@@ -1133,8 +1147,7 @@ async function ensureSession($: EngineInterface, isCurrent: () => boolean): Prom
   if (mine !== transitions && newestTransition !== id) return true
   if (kept()) return false
   openRecord(id)
-  restart(startReport())
-  deferredTracks = new Map()
+  registerAnew()
   savedModel = undefined
   savedSets = undefined
   savedCursorText = undefined
@@ -1742,8 +1755,7 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
 }
 
 export function installReporting(on: On, refused: RefusalHandler, facts: FactOptions, warming: boolean): void {
-  onRefused = refused
-  cacheWarming = warming
+  installWire(refused, warming)
   on('prompt.submit', async ($, e, next) => {
     if (!active()) return next(e)
     // A prompt typed into a session the host left while the prompt's read of the held work was out belongs to that
@@ -1902,7 +1914,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
   on('session.end', async ($, e, next) => {
     // No tick follows the end: the conversation that resumes or replaces this one registers at its first prompt or
     // start, and that registration's acknowledgment schedules the timer again.
-    timer?.cancel()
+    stopHeartbeat()
     // A /clear starts the next conversation with no start, so the ended one's line would stand above its prompt.
     leaveSession($)
     const held = reporting()
