@@ -20,7 +20,6 @@ import {
   agentLeft,
   agentListed,
   agentRefused,
-  agentReport,
   agentSpawned,
   closingReport,
   installFacts,
@@ -34,8 +33,53 @@ import {
   settled,
 } from './facts'
 import {
+  active,
+  announce,
+  buildBody,
+  clearSettings,
+  conflictOver,
+  conflictTold,
+  dropAgentFacts,
+  dropFacts,
+  emptyQueue,
+  enqueue,
+  field,
+  fly,
+  forgetAnnounced,
+  heldIdentity,
+  heldRecord,
+  heldSettings,
+  holdIdentity,
+  holdSettings,
+  holdsRun,
+  insert,
+  landed,
+  leaseRenewed,
+  live,
+  MAIN,
+  markAnnounced,
+  markRouterReleased,
+  openRecord,
+  queued,
+  queuedRelease,
+  queueState,
+  ready,
+  releaseQueued,
+  reporting,
+  requeue,
+  requeueBehindStart,
+  restart,
+  restoreRouterReleased,
+  sameReporting,
+  sendAgentFacts,
+  setGeneration,
+  stopRecord,
+  take,
+  takeRouterRelease,
+} from './queue'
+import type { SessionRecord } from './queue'
+import {
   agentOf,
-  collapse,
   commandDeadline,
   earliest,
   heartbeatInterval,
@@ -45,13 +89,9 @@ import {
   isParkKind,
   isRealPrompt,
   isRelease,
-  isRun,
   nextFireAt,
-  nextSequence,
   parkOf,
-  restore,
   reusable,
-  sameAgent,
   samePark,
 } from './rules'
 import type { AgentRecord, Body, Cron, Park, Report } from './rules'
@@ -78,7 +118,6 @@ import {
 } from './settings'
 import type { FactOptions, Settings } from './settings'
 
-const MAIN = 'main'
 // The router's codes are snake_case words, so anything else an answer carries stays out of the log.
 const CODE = /^[a-z_]{1,64}$/
 // The codes that the router's events route answers. The spelling alone does not tell them from the error code of
@@ -129,29 +168,7 @@ const WRITE_LIMIT_MS = 5000
 // id's read and the agent list's.
 const READ_LIMIT_MS = 5000
 
-type SessionRecord = {
-  id: string
-  instance: string
-  sequence: number
-  generations: Map<string, number>
-  announced: Set<string>
-  // The ids the router last named released for a subagent this mod still holds: a later answer that omits one does
-  // not announce it again, since the router's record left and the agent's next report starts it anew.
-  routerReleased: Set<string>
-  stopped: boolean
-  // A start refused for a live holder told the person it waits, so the takeover that ends the wait is told once too.
-  conflicted?: boolean
-  heartbeatAt?: number
-  // The wait the acknowledgment set ahead of `heartbeatAt`, which a tick whose id read failed waits again.
-  heartbeatWait?: number
-}
-
 type Backoff = { attempt: number; retryAt?: number }
-
-type Queue = {
-  reports: Report[]
-  inFlight?: { report: Report }
-}
 
 const PRESENCE_THROTTLE_MS = 60000
 // The client removes a recurring cron after the fire at which it is this old. A one-shot has no age limit.
@@ -202,8 +219,6 @@ const LIVE_TASK = new Set(['pending', 'running'])
 // client's by as much, so a fire due this soon counts as the one that happened.
 const TRIGGER_DELAY_MS = 5000
 
-// Minted or re-adopted at session start, before the settings are in place, so every report names it.
-let identity: Identity | undefined
 // Read at the load's first fence: every session id of the process shares it, and a reload reads it again.
 let hostProcess: { id: string | undefined } | undefined
 // A call on `$` runs the host's hook chain, which states no order across calls, so each fence's writes settle before
@@ -211,12 +226,9 @@ let hostProcess: { id: string | undefined } | undefined
 // current start's and name the wrong instance. The reads stay outside the chain, so a start that waits on a slow read
 // holds no later start.
 let fenceWrites: Promise<unknown> = Promise.resolve()
-let settings: Settings | undefined
 let bashBounds: { defaultMs?: number; maxMs?: number } = {}
 // The code of the registration's last refusal, while nothing else has been answered since.
 let startRefusal: unknown
-let session: SessionRecord | undefined
-const queue: Queue = { reports: [] }
 const lifecycleTrack: Backoff = { attempt: 0 }
 // A facts report that failed waits under a backoff of its own, so the lifecycle's reports go on meanwhile.
 const factsTrack: Backoff = { attempt: 0 }
@@ -252,175 +264,8 @@ const model: Model = freshModel()
 let transitions = 0
 let newestTransition: string | undefined
 
-// A start or a state of the agent's still queued carries a run the router takes after any answer that named the
-// agent released, so that answer no longer says the router ended what the mod holds.
-function holdsRun(agent: string): boolean {
-  return queue.reports.some((queued) => isRun(queued, agent))
-}
-
-function releaseQueued(agent: string): boolean {
-  return queue.reports.some((queued) => isRelease(queued, agent))
-}
-
-function queued(): readonly Report[] {
-  return queue.reports
-}
-
-function queuedRelease(agent: string): Report | undefined {
-  return queue.reports.find((queued) => isRelease(queued, agent))
-}
-
-function enqueue(report: Report): void {
-  queue.reports = collapse(queue.reports, report)
-}
-
-function requeue(report: Report): void {
-  queue.reports = restore(queue.reports, report)
-}
-
-function requeueBehindStart(report: Report, agent: string): void {
-  queue.reports = ahead(restore(queue.reports, report), agent)
-}
-
-function restart(report: Report): void {
-  queue.reports = collapse([], report)
-}
-
-function insert(at: number, report: Report): void {
-  queue.reports.splice(at, 0, report)
-}
-
-function take(at: number): Report {
-  const [report] = queue.reports.splice(at, 1) as [Report]
-  return report
-}
-
-function fly(report: Report): void {
-  queue.inFlight = { report }
-}
-
-function landed(): void {
-  queue.inFlight = undefined
-}
-
-function dropAgentFacts(agent: string): void {
-  queue.reports = queue.reports.filter((queued) => !sameAgent(queued, 'agent_facts', agent))
-}
-
-function dropFacts(): void {
-  queue.reports = queue.reports.filter((queued) => !isFacts(queued))
-}
-
-function heldIdentity(): Identity | undefined {
-  return identity
-}
-
-function holdIdentity(own: Identity): void {
-  identity = own
-}
-
-function heldSettings(): Settings | undefined {
-  return settings
-}
-
-function holdSettings(resolved: Settings): void {
-  settings = resolved
-}
-
-function heldRecord(): SessionRecord | undefined {
-  return session
-}
-
-// The caller opens a record only behind a start that held an instance, and nothing takes the instance back.
-function openRecord(id: string): void {
-  session = {
-    id,
-    instance: (identity as Identity).instance,
-    sequence: 0,
-    generations: new Map(),
-    announced: new Set(),
-    routerReleased: new Set(),
-    stopped: false,
-  }
-}
-
-function stopRecord(): void {
-  if (session !== undefined) session.stopped = true
-}
-
-function leaseRenewed(at: number, wait: number): void {
-  if (session === undefined) return
-  session.heartbeatAt = at
-  session.heartbeatWait = wait
-}
-
-function setGeneration(agent: string, generation: number): void {
-  session?.generations.set(agent, generation)
-}
-
-function markAnnounced(agent: string): void {
-  session?.announced.add(agent)
-}
-
-function forgetAnnounced(agent: string): void {
-  session?.announced.delete(agent)
-}
-
-function markRouterReleased(agent: string): void {
-  session?.routerReleased.add(agent)
-}
-
-function takeRouterRelease(agent: string): boolean {
-  return session?.routerReleased.delete(agent) === true
-}
-
-function restoreRouterReleased(agents: readonly string[]): void {
-  if (session !== undefined) session.routerReleased = new Set(agents)
-}
-
-function conflictTold(): void {
-  if (session !== undefined) session.conflicted = true
-}
-
-function conflictOver(): void {
-  if (session !== undefined) session.conflicted = undefined
-}
-
 function backoff(attempt: number): number {
   return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] as number
-}
-
-function buildBody(session: SessionRecord, report: Report, nowMs: number): Body {
-  session.sequence = nextSequence(session.sequence, nowMs)
-  const body: Body = {
-    ...report,
-    protocol: 1,
-    session_id: session.id,
-    instance_id: session.instance,
-    sequence: session.sequence,
-  }
-  const agent = agentOf(report)
-  const generation = agent === undefined ? undefined : session.generations.get(agent)
-  if (generation !== undefined) body.request_generation = generation
-  return body
-}
-
-function active(): boolean {
-  return settings !== undefined && identity !== undefined
-}
-
-// The pair itself, so a caller sends with the values this checked rather than reading the module's variables again.
-function reporting(): { config: Settings; record: SessionRecord } | undefined {
-  if (!active() || settings === undefined || session === undefined || session.stopped) return undefined
-  return { config: settings, record: session }
-}
-
-function sameReporting(still: ReturnType<typeof reporting>, record: SessionRecord, config: Settings): boolean {
-  return still?.record === record && still.config.url === config.url && still.config.key === config.key
-}
-
-function live(): boolean {
-  return reporting() !== undefined
 }
 
 function freshRecord(id: string, state: AgentRecord['state'], parent?: string): AgentRecord {
@@ -467,33 +312,10 @@ function parkNow(agent: AgentRecord): Park {
   return parkOf(agent, agent.id === MAIN ? model.crons.values() : [])
 }
 
-function field(value: unknown, name: string): unknown {
-  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[name] : undefined
-}
-
 function milliseconds(text: string | undefined): number | undefined {
   const value = text === undefined ? Number.NaN : Number.parseInt(text, 10)
   // The client ignores a value that is not a positive number, so the deadline does as well.
   return Number.isFinite(value) && value > 0 ? value : undefined
-}
-
-// The router must know an agent before any report names it. One announced or on its way is not announced again,
-// since a second start answers agent_exists and costs a registration.
-function announce(agentId: string): void {
-  if (agentId === MAIN || session === undefined || session.announced.has(agentId)) return
-  const flying = queue.inFlight?.report
-  // A start in flight announces the run a queued release ends, so the next run needs a start of its own.
-  const releasing = releaseQueued(agentId)
-  if (flying !== undefined && sameAgent(flying, 'agent_start', agentId) && !releasing) return
-  enqueue({ event: 'agent_start', agent_id: agentId })
-  session.routerReleased.delete(agentId)
-}
-
-function queueState(agentId: string, state: AgentRecord['state'], park: Park | undefined): void {
-  if (!live()) return
-  announce(agentId)
-  const body: Extract<Report, { event: 'state' }> = { event: 'state', agent_id: agentId, ...park, state }
-  enqueue(body)
 }
 
 function report(agentId: string, state: AgentRecord['state'], park?: Park): void {
@@ -1356,10 +1178,6 @@ function nextReport(now: number): number {
     (report.event !== 'agent_facts' || heldRecord()?.announced.has(report.agent_id) === true))
 }
 
-function ready(): { config: Settings; record: SessionRecord } | undefined {
-  return queue.inFlight === undefined && queue.reports.length > 0 ? reporting() : undefined
-}
-
 async function pump($: EngineInterface): Promise<void> {
   try {
     await persistModel($)
@@ -1425,11 +1243,6 @@ async function pump($: EngineInterface): Promise<void> {
   await pump($)
 }
 
-/** Drops every queued report, as a refused key leaves nothing to send. */
-export function emptyQueue(): void {
-  queue.reports = []
-}
-
 // One read of the session's set. No hook awaits it.
 async function readSessionFacts($: EngineInterface): Promise<void> {
   const held = reporting()
@@ -1446,15 +1259,6 @@ async function readSessionFacts($: EngineInterface): Promise<void> {
   if (report === undefined) return
   enqueue(report)
   void pump($)
-}
-
-// Queues the agent's set where the facts module hands one back. Only an agent the router acknowledged gets one, since
-// the router answers facts ahead of a start as it answers any report of an agent it does not hold. The record's own
-// `announced` says whether the router acknowledged the agent, and main reports no set.
-function sendAgentFacts(record: SessionRecord, id: string, whole: boolean): void {
-  if (id === MAIN || !record.announced.has(id)) return
-  const report = agentReport(id, whole)
-  if (report !== undefined) enqueue(report)
 }
 
 type AnsweredAgent = { agent_id: string; state: unknown; request_generation?: number; park?: Park }
@@ -1774,14 +1578,6 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
   }
 }
 
-// The router must know an agent before its first queued report, so the announcement goes right before that one.
-function ahead(reports: Report[], agent: string): Report[] {
-  const rest = reports.filter((queued) => !sameAgent(queued, 'agent_start', agent))
-  const start: Report = { event: 'agent_start', agent_id: agent }
-  const at = rest.findIndex((queued) => agentOf(queued) === agent)
-  return at < 0 ? [...rest, start] : [...rest.slice(0, at), start, ...rest.slice(at)]
-}
-
 function tick($: EngineInterface): void {
   void (async () => {
     try {
@@ -1943,11 +1739,6 @@ export async function startReporting($: EngineInterface, resolved: Settings, isC
   holdSettings(resolved)
   reregister()
   void pump($)
-}
-
-/** Drops the held settings, so the lifecycle reports nothing until a later start resolves them again. */
-export function clearSettings(): void {
-  settings = undefined
 }
 
 export function installReporting(on: On, refused: RefusalHandler, facts: FactOptions, warming: boolean): void {

@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 import { answerCall, errorAnswer, retireStarts, startCheck, TOOL_CALL } from './allowance'
-import { clearSettings, emptyQueue, installReporting, startReporting } from './reporting'
+import { clearSettings, emptyQueue } from './queue'
+import { installReporting, startReporting } from './reporting'
 import { installSession, resetSession } from './session'
 import { installSessionLine } from './session-line'
 import { errorText, optionsOf, redactSecrets, resolveSettings, say, urlProblem } from './settings'
