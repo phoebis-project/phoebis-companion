@@ -179,7 +179,7 @@ export async function guarded<T>(call: () => Promise<T>): Promise<T | undefined>
 }
 
 // The host holds the wait open, so it ends once `until` settles.
-export function limitWait($: EngineInterface, ms: number,
+function limitWait($: EngineInterface, ms: number,
   until: Promise<unknown>): ReturnType<EngineInterface['clock']['sleep']> {
   const limit = new AbortController()
   const end = (): void => limit.abort()

@@ -3,7 +3,7 @@ import { snapshotModel } from './agents'
 import { savedFacts } from './facts'
 import { field, heldRecord } from './queue'
 import { savedCursor } from './session'
-import { guarded, limitWait } from './settings'
+import { answerWithin, guarded } from './settings'
 
 // The values that the host keeps for a reload: the tracked work, the facts and the session route's cursor. Each state
 // call for the three is made here, and the module that owns a value answers its saved form. A write that lands behind
@@ -65,9 +65,9 @@ function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => 
     landed()
     if (abandoned) again()
   }, () => undefined)
-  return Promise.race([answered, limitWait($, WRITE_LIMIT_MS, answered).then(() => {
+  return guarded(async () => await answerWithin($, WRITE_LIMIT_MS, answered, () => {
     abandoned = true
-  }, () => undefined)])
+  }))
 }
 
 async function writeLink($: EngineInterface, again: () => void): Promise<void> {
