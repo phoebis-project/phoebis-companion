@@ -95,20 +95,18 @@ function given(value: string | undefined): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
-// A repository's settings can set ANTHROPIC_BASE_URL, so that URL carries the environment's own token alone, and the
-// token setting goes to management_url or nowhere.
-function tokenWithoutUrl(sources: SettingSources): boolean {
-  return given(sources.token) !== undefined && given(sources.managementUrl) === undefined
-}
-
 /**
  * The URL and the key the mod reports under, or which source is missing. A token from the setting needs the URL. A
  * credential of the environment goes to the origin of ANTHROPIC_BASE_URL alone.
  */
 export function resolveSettings(sources: SettingSources): Resolution {
-  if (tokenWithoutUrl(sources)) return { missing: 'token_without_url' }
+  const token = given(sources.token)
+  const managementUrl = given(sources.managementUrl)
+  // A repository's settings can set ANTHROPIC_BASE_URL, so that URL carries the environment's own token alone, and the
+  // token setting goes to management_url or nowhere.
+  if (token !== undefined && managementUrl === undefined) return { missing: 'token_without_url' }
   const baseUrl = given(sources.baseUrl)
-  const url = given(sources.managementUrl) ?? baseUrl
+  const url = managementUrl ?? baseUrl
   if (url === undefined) return { missing: 'no_url' }
   // A URL from ANTHROPIC_BASE_URL or a hand-edited settings file never passed the config.set hook, and the failure
   // texts quote the URL, whose query redactSecrets leaves in place.
@@ -118,7 +116,6 @@ export function resolveSettings(sources: SettingSources): Resolution {
   if (problem !== undefined) return { missing: 'invalid_url', problem }
   // The variables rank as the client ranks them, and their key goes only to the origin the client sends it to, so the
   // key the mod reports under is the key the client sends.
-  const token = given(sources.token)
   const key = token ?? given(sources.authToken) ?? given(sources.apiKey) ?? given(sources.oauthToken)
   if (key === undefined) return { missing: 'no_token' }
   if (token === undefined &&
