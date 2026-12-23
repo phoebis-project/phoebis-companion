@@ -188,8 +188,10 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const pending = next(e)
     pending.catch(() => undefined)
     const now = await $.clock.now()
-    if (presenceDue(main, now)) enqueue({ event: 'activity', agent_id: MAIN, kind: 'presence' })
-    void pump($)
+    if (presenceDue(main, now)) {
+      enqueue({ event: 'activity', agent_id: MAIN, kind: 'presence' })
+      void pump($)
+    }
     return pending
   }).catch(($, e, next) => next(e))
 
