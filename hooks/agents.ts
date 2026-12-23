@@ -754,6 +754,8 @@ function restate(agent: AgentRecord): void {
   else rest(agent)
 }
 
+export type AnsweredAgent = { agent_id: string; state: unknown; request_generation?: number; park?: Park }
+
 // The registration's answer names every agent the router holds. Each side learns what the other lacks: an agent
 // only the router holds is rebuilt from the client's list or released, a state or a park the router holds wrongly
 // is sent again, and an agent only the mod holds is announced with its state.
@@ -887,5 +889,3 @@ export function restoreModel(saved: SavedModel): void {
   restoreRouterReleased(saved.routerReleased)
   mainAgent()
 }
-
-export type AnsweredAgent = { agent_id: string; state: unknown; request_generation?: number; park?: Park }

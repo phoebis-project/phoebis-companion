@@ -160,7 +160,7 @@ export function stopHeartbeat(): void {
 }
 
 export function reregister(): void {
-  if (!queued().some((queued) => queued.event === 'session_start')) {
+  if (!queued().some((report) => report.event === 'session_start')) {
     enqueue(startReport())
   }
 }
@@ -339,6 +339,9 @@ function answerOf(text: string): Answer {
   return answer
 }
 
+// `record` is the record that queue.ts holds, since the pump calls this in the step of its `sameReporting` check and
+// no wait follows here. `acknowledged` and `refusedReport` rest on that: they read `record` and write through the
+// functions of queue.ts, which change the held record.
 function settle($: EngineInterface, config: Settings, record: SessionRecord, report: Report,
   response: HttpResponse | undefined, now: number, listed: Listed | undefined): void {
   const repeated = startRefusal
@@ -484,7 +487,7 @@ function acknowledged($: EngineInterface, record: SessionRecord, report: Report,
     // An accepted start means the router holds the run live again, whatever answer named it released after the start
     // was queued.
     takeRouterRelease(report.agent_id)
-    const at = queued().findIndex((queued) => isRelease(queued, report.agent_id))
+    const at = queued().findIndex((other) => isRelease(other, report.agent_id))
     if (at < 0) {
       markAnnounced(report.agent_id)
       sendAgentFacts(record, report.agent_id, true)
