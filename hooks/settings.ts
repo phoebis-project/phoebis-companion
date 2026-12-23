@@ -35,7 +35,7 @@ type SettingSources = {
 
 export type Resolution =
   | { settings: Settings }
-  | { missing: 'no_url' | 'no_token' | 'token_without_url' | 'credential_withheld' }
+  | { missing: 'credential_withheld' | 'no_token' | 'no_url' | 'token_without_url' }
   | { missing: 'invalid_url'; problem: string }
 
 /**
