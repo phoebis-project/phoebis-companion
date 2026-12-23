@@ -19,7 +19,6 @@ import {
   reconcileAck,
   resetModel,
   restoreModel,
-  snapshotModel,
   spawnAnswered,
   subagents,
   toolRan,
@@ -36,7 +35,6 @@ import {
   reportedKinds,
   resetFacts,
   restoreFacts,
-  savedFacts,
   sessionReport,
   settled,
 } from './facts'
@@ -92,13 +90,13 @@ import {
   isRelease,
 } from './rules'
 import type { Body, Park, Report } from './rules'
+import { forgetSaved, heldFor, persistModel, readHeld } from './saved'
 import {
   followSession,
   leaveSession,
   mainTurnEnded,
   reportFailed,
   resetSession,
-  savedCursor,
   sessionAcknowledged,
 } from './session'
 import type { Acknowledged } from './session'
@@ -106,8 +104,6 @@ import {
   answerWithin,
   bearer,
   errorText,
-  guarded,
-  limitWait,
   noAnswerWithin,
   parsed,
   redactSecrets,
@@ -140,19 +136,11 @@ const ROUTER_CODES: ReadonlySet<string> = new Set([
   'unsupported_protocol',
 ])
 const EVENTS_PATH = '/v0/companion/events'
-// The loader lists what a $.state call names only from a reference no importer can change.
-const MODEL_REF = { plugin: 'phoebis-companion', key: 'model' } as const
-const FACTS_REF = { plugin: 'phoebis-companion', key: 'facts' } as const
-const CURSOR_REF = { plugin: 'phoebis-companion', key: 'cursor' } as const
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 30000]
 // A request with no answer by then counts as a failed send. Ten seconds leave five tries of a heartbeat inside one
 // lease of 90 seconds, four behind a tick whose two reads take their five seconds each, and a shorter limit would send
 // a report twice that was only slow.
 const REQUEST_LIMIT_MS = 10000
-// A write of a saved value that has not landed by then is abandoned. A link starts its writes together, three at most,
-// and a pump waits for the link that runs and for the one behind it, so a hung state call holds the pump ten seconds at
-// most and, with the tick's two reads ahead of it and a hung request behind it, a due heartbeat thirty.
-const WRITE_LIMIT_MS = 5000
 
 type Backoff = { attempt: number; retryAt?: number }
 
@@ -173,15 +161,6 @@ let onRefused: RefusalHandler = () => undefined
 // The Cache warming option, which each registration carries. Nothing else in the mod reads it: the router decides
 // what it warms.
 let cacheWarming = true
-// The tracked work as the host last took it, so a pump writes it only when it changed.
-let savedModel: string | undefined
-// The saved sets and the saved cursor as the host last took them. Each value has a text of its own, so a write of one
-// value that fails or is abandoned leaves the other values' texts as they are.
-let savedSets: string | undefined
-let savedCursorText: string | undefined
-let modelWrites: Promise<unknown> = Promise.resolve()
-// The link that waits to start. Each pump that asks meanwhile joins it.
-let nextWrite: Promise<void> | undefined
 // The reports already sent again under a generation the router named, so a second refusal drops them.
 const resent = new WeakSet<Report>()
 // The agents' sets sent once. A set that failed as an ordinary one stands at the queue's head, where its agent's
@@ -233,107 +212,6 @@ function post($: EngineInterface, config: Settings, body: Body): Promise<HttpRes
     headers: { ...bearer(config.key), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-}
-
-function readHeld($: EngineInterface) {
-  return Promise.all([
-    $.state.get(MODEL_REF),
-    $.state.get(FACTS_REF),
-    $.state.get(CURSOR_REF),
-  ])
-}
-
-function forgetSaved(): void {
-  savedModel = undefined
-  savedSets = undefined
-  savedCursorText = undefined
-}
-
-function heldFor<T>(held: unknown, id: string, lists: readonly string[]): T | undefined {
-  if (field(held, 'id') !== id || !lists.every((name) => Array.isArray(field(held, name)))) return undefined
-  return held as T
-}
-
-/**
- * Follows one write of a saved value and answers once the host has answered it or the write limit has passed. The
- * write answers whether the host took one, since the link withholds it for a session the host left. The limit abandons
- * a write and does not end it, so the host can land it behind a newer one. `landed` therefore runs in the handler on
- * the host's own promise, for a landing in time and for a late one alike, so the saved texts change in the order of the
- * host's answers. Where a write that the limit abandoned has landed, the host can hold a text that is not the present
- * snapshot's, so `again` starts one more pump behind `landed`, which writes the snapshot again. The pump's own link
- * skips a value whose text is the saved one and writes nothing for a session that the host or the module has left. A
- * write that the host refuses or the link withholds changes nothing, in time or late.
- */
-function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => void, again: () => void):
-  Promise<void> {
-  let abandoned = false
-  const answered = write.then((wrote) => {
-    if (!wrote) return
-    landed()
-    if (abandoned) again()
-  }, () => undefined)
-  return Promise.race([answered, limitWait($, WRITE_LIMIT_MS, answered).then(() => {
-    abandoned = true
-  }, () => undefined)])
-}
-
-async function writeLink($: EngineInterface, again: () => void): Promise<void> {
-  const record = heldRecord()
-  if (record === undefined) return
-  // The three snapshots are taken in one step, so the values describe one moment.
-  const work = snapshotModel(record)
-  const sets = savedFacts(record.id)
-  const cursor = savedCursor(record.id)
-  const workText = JSON.stringify(work)
-  const setsText = JSON.stringify(sets)
-  const cursorText = cursor === undefined ? undefined : JSON.stringify(cursor)
-  const workChanged = workText !== savedModel
-  const setsChanged = setsText !== savedSets
-  const cursorChanged = cursor !== undefined && cursorText !== savedCursorText
-  if (!workChanged && !setsChanged && !cursorChanged) return
-  // The host keeps its state per session, and a clear or a resume moves it with no start, so a pump can run for a
-  // record that the host or the module has left. Its values then stay out of the state of the session the host is in,
-  // where they would replace that session's own. The one read serves each write and runs inside their limit.
-  const here = guarded(() => $.session.id()).then((id) => id === record.id && heldRecord() === record)
-  const writeHere = async (write: () => Promise<unknown>): Promise<boolean> => {
-    if (!await here) return false
-    await write()
-    return true
-  }
-  const writes: Promise<void>[] = []
-  if (workChanged) {
-    writes.push(followWrite($, writeHere(() => $.state.set(MODEL_REF, work)), () => {
-      savedModel = workText
-    }, again))
-  }
-  if (setsChanged) {
-    writes.push(followWrite($, writeHere(() => $.state.set(FACTS_REF, sets)), () => {
-      savedSets = setsText
-    }, again))
-  }
-  if (cursorChanged) {
-    writes.push(followWrite($, writeHere(() => $.state.set(CURSOR_REF, cursor)), () => {
-      savedCursorText = cursorText
-    }, again))
-  }
-  // The writes are out together, so the link ends within one write limit, and a refused write of one value leaves
-  // the others their time.
-  await Promise.all(writes)
-}
-
-// The host completes its calls in no stated order, so one link of the chain runs at a time, and the next one takes its
-// snapshot when it starts. An older snapshot that landed last would hold work since withdrawn. A pump that asks while a
-// link waits joins it, so a pump waits for two links at most, whatever the count of pumps ahead.
-function persistModel($: EngineInterface, again: () => void): Promise<void> {
-  if (nextWrite !== undefined) return nextWrite
-  const link = modelWrites.then(() => {
-    nextWrite = undefined
-    return writeLink($, again)
-  })
-  nextWrite = link
-  // A link that rejects must not stall the ones after it.
-  modelWrites = link.catch(() => undefined)
-  return link
 }
 
 /**
