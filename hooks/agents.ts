@@ -271,37 +271,34 @@ export function promptStarted(inTurn: boolean): void {
   dropCommands(main, (task) => !keep.has(task.id))
 }
 
-export function spawnAnswered(record: SessionRecord | undefined, e: Frozen<AgentSpawnInput>, result: unknown,
+export function spawnAnswered(record: SessionRecord, e: Frozen<AgentSpawnInput>, result: unknown,
   agentId: string): void {
   const parent = holder(e.parentAgentId) ?? MAIN
   // A workflow's agent is a loop the client's list never names, so it works for its parent.
   if (e.workflow !== undefined) {
     model.unlisted.set(agentId, parent)
-  } else if (!model.displaced.has(agentId)) {
-    // A client id that lost its address in this load gets its spawn answer behind its run's end. The address
-    // belongs to the run that took it, so the late answer gives nothing and starts no run.
-    const address = field(result, 'teammateId')
-    if (typeof address === 'string') {
-      giveAddress(address, agentId, parent, ++model.order)
-      model.spawnedHolders.add(agentId)
-    }
-    const wire = wireOf(agentId)
-    spawned(agentId, wire, parent)
-    if (record !== undefined) {
-      // Claude Code picks a teammate's name, and the spawn's answer carries it ahead of the address's last `@`. The
-      // three facts that the set reads go on alone, so the mod copies no other member of the call, its prompt among
-      // them.
-      const at = typeof address === 'string' ? address.lastIndexOf('@') : -1
-      agentSpawned(wire, {
-        description: e.description,
-        name: at > 0 ? String(address).slice(0, at) : e.name,
-        subagentType: e.subagentType,
-      })
-      // An agent whose start is on its way gets its set at the start's acknowledgment. One whose own step reached
-      // the mod ahead of this answer, and which the router acknowledged since, gets the spawn's set as a change.
-      sendAgentFacts(record, wire, false)
-    }
+    return
   }
+  // A client id that lost its address in this load gets its spawn answer behind its run's end. The address belongs to
+  // the run that took it, so the late answer gives nothing and starts no run.
+  if (model.displaced.has(agentId)) return
+  const address = field(result, 'teammateId')
+  let name = e.name
+  if (typeof address === 'string') {
+    giveAddress(address, agentId, parent, ++model.order)
+    model.spawnedHolders.add(agentId)
+    // Claude Code picks a teammate's name, and the spawn's answer carries it ahead of the address's last `@`.
+    const at = address.lastIndexOf('@')
+    if (at > 0) name = address.slice(0, at)
+  }
+  const wire = wireOf(agentId)
+  spawned(agentId, wire, parent)
+  // The three facts that the set reads go on alone, so the mod copies no other member of the call, its prompt among
+  // them.
+  agentSpawned(wire, { description: e.description, name, subagentType: e.subagentType })
+  // An agent whose start is on its way gets its set at the start's acknowledgment. One whose own step reached the mod
+  // ahead of this answer, and which the router acknowledged since, gets the spawn's set as a change.
+  sendAgentFacts(record, wire, false)
 }
 
 function parentOf(info: AgentInfo): string {

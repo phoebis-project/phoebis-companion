@@ -231,7 +231,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const r = await next(e)
     // Read through `field`, since a typed read throws on a result that is null or undefined, behind a spawn that ran.
     const agentId = field(r, 'agentId')
-    if (live() && heldRecord() === record && typeof agentId === 'string') {
+    if (record !== undefined && reporting()?.record === record && typeof agentId === 'string') {
       spawnAnswered(record, e, r, agentId)
       void pump($)
     }
