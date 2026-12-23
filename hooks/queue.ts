@@ -207,6 +207,11 @@ export function reporting(): { config: Settings; record: SessionRecord } | undef
   return { config: settings, record: session }
 }
 
+// Whether the mod still reports under the record that a hook took ahead of its call.
+export function reportsUnder(record: SessionRecord | undefined): record is SessionRecord {
+  return record !== undefined && reporting()?.record === record
+}
+
 export function sameReporting(still: ReturnType<typeof reporting>, record: SessionRecord, config: Settings): boolean {
   return still?.record === record && still.config.url === config.url && still.config.key === config.key
 }

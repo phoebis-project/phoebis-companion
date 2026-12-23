@@ -175,19 +175,13 @@ export async function guarded<T>(call: () => Promise<T>): Promise<T | undefined>
   }
 }
 
-// The host holds the wait open, so it ends once `until` settles.
-function limitWait($: EngineInterface, ms: number,
-  until: Promise<unknown>): ReturnType<EngineInterface['clock']['sleep']> {
-  const limit = new AbortController()
-  const end = (): void => limit.abort()
-  until.then(end, end)
-  return $.clock.sleep(ms, { signal: limit.signal })
-}
-
 // The race is the one reader of `call`, so an answer behind the limit reaches no caller. A rejection behind the
 // limit is dropped on purpose: the race already holds it.
 export function answerWithin<T, L>($: EngineInterface, ms: number, call: Promise<T>, onLimit: () => L):
   Promise<T | L> {
-  call.catch(() => undefined)
-  return Promise.race([call, limitWait($, ms, call).then(onLimit)])
+  const limit = new AbortController()
+  const end = (): void => limit.abort()
+  // The host holds the wait open, so it ends once `call` settles.
+  call.then(end, end)
+  return Promise.race([call, $.clock.sleep(ms, { signal: limit.signal }).then(onLimit)])
 }

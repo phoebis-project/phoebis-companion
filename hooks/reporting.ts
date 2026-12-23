@@ -35,6 +35,7 @@ import {
   MAIN,
   openRecord,
   reporting,
+  reportsUnder,
   stopRecord,
 } from './queue'
 import { isRealPrompt } from './rules'
@@ -168,13 +169,13 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // replaced the session belongs to the session it was typed into.
     const record = heldRecord()
     const r = await next(e)
-    if (r.drop === undefined && live() && heldRecord() === record && isRealPrompt(e.origin)) {
+    if (r.drop === undefined && reportsUnder(record) && isRealPrompt(e.origin)) {
       // The router marks main busy on the prompt itself, so no state report goes with it.
       enqueue({ event: 'activity', agent_id: MAIN, kind: 'prompt' })
       promptStarted(e.turnId !== undefined)
       void pump($)
     }
-    if (live() && heldRecord() === record) void readSessionFacts($)
+    if (reportsUnder(record)) void readSessionFacts($)
     return r
   }).catch(($, e, next) => next(e))
 
@@ -220,7 +221,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     // started it, not to the session reporting now.
     const record = heldRecord()
     const r = await next(e)
-    if (live() && heldRecord() === record && r.deny === undefined && counted !== undefined) {
+    if (reportsUnder(record) && r.deny === undefined && counted !== undefined) {
       await toolRan($, counted.agentId, e, r.result, counted.heldBy, record)
       void pump($)
     }
@@ -232,7 +233,7 @@ export function installReporting(on: On, refused: RefusalHandler, facts: FactOpt
     const r = await next(e)
     // Read through `field`, since a typed read throws on a result that is null or undefined, behind a spawn that ran.
     const agentId = field(r, 'agentId')
-    if (record !== undefined && reporting()?.record === record && typeof agentId === 'string') {
+    if (reportsUnder(record) && typeof agentId === 'string') {
       spawnAnswered(record, e, r, agentId)
       void pump($)
     }

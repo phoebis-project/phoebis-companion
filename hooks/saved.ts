@@ -64,8 +64,8 @@ function followWrite($: EngineInterface, write: Promise<boolean>, landed: () => 
     if (!wrote) return
     landed()
     if (abandoned) again()
-  }, () => undefined)
-  return guarded(async () => await answerWithin($, WRITE_LIMIT_MS, answered, () => {
+  })
+  return guarded(() => answerWithin($, WRITE_LIMIT_MS, answered, () => {
     abandoned = true
   }))
 }

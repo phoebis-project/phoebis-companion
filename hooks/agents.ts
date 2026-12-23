@@ -582,7 +582,7 @@ export function fired(now: number): void {
 // the call: a clear or a resume can put another session in place while an arm reads the clock, and the work belongs to
 // the session that started it.
 export async function toolRan($: EngineInterface, agentId: string, e: Frozen<ToolCallInput>, result: unknown,
-  startedBy: string | undefined, record: SessionRecord | undefined): Promise<void> {
+  startedBy: string | undefined, record: SessionRecord): Promise<void> {
   switch (e.tool) {
     case 'Bash': {
       const task = field(result, 'backgroundTaskId')
@@ -813,8 +813,7 @@ export function reconcileAck(entries: AnsweredAgent[], listed: Listed | undefine
     // The router released this run and its record left the engine, so announcing the agent again would hold a slot
     // for a run the router already ended. Its next report starts it anew.
     if (heldRecord()?.routerReleased.has(agent.id) === true) continue
-    // The router creates main with the registration, so an answer without it only needs main's state.
-    if (agent.id !== MAIN) forgetAnnounced(agent.id)
+    forgetAnnounced(agent.id)
     restate(agent)
   }
 }
@@ -837,7 +836,7 @@ function joinChildren(agent: AgentRecord): void {
 }
 
 export function limitedRead<T>($: EngineInterface, call: () => Promise<T>): Promise<T | undefined> {
-  return guarded(async () => await answerWithin($, READ_LIMIT_MS, call(), () => undefined))
+  return guarded(() => answerWithin($, READ_LIMIT_MS, call(), () => undefined))
 }
 
 export async function agentList($: EngineInterface): Promise<{ order: number; rows: AgentInfo[] | undefined }> {
