@@ -315,6 +315,21 @@ test('a registration that a page answers with 404 goes out again under the backo
   expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
 })
 
+test('a registration that the router refuses with a code of its own goes out again under the backoff, ahead of the ' +
+  'reports behind it, with one debug line', CONFIGURED, async ($, on) => {
+  const { clock, router } = host(on)
+  router.answer(() => ({ status: 400, body: { code: 'invalid_event' } }))
+  await start($, clock)
+  await prompt($, clock)
+  await clock.advance(1000)
+  expect(events(router)).toEqual(['session_start', 'session_start', 'activity'])
+  expect(router.times).toEqual([T0, T0 + 1000, T0 + 1000])
+  const refused = router.logs.filter((line) => line.text.includes('session_start'))
+  expect(refused.map((line) => line.to)).toEqual(['debug'])
+  expect(refused[0]?.text).toContain('400')
+  expect(refused[0]?.text).toContain('invalid_event')
+})
+
 test('a heartbeat that the router refuses with a code of its own is dropped', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on)
   router.answer((_body, ack) => ok(ack))

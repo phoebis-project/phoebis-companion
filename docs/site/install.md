@@ -95,7 +95,8 @@ are constants, and the mod has no other setting. A report that did not get throu
 403, which something in front of the router gives, a 429 with which the router refuses it for a limit of its own, no
 answer within the request limit of 10 seconds or a 2xx answer that does not name the report's session and its sequence,
 goes out again along a fixed backoff. So does a registration or a heartbeat whose answer carries no code of the router,
-except behind a 401, which stops the reports. A heartbeat goes out at a share of the remaining lease, within fixed
+except behind a 401, which stops the reports. The same holds for a registration that the router refuses with a code of
+its own under another status than 401 or 409. A heartbeat goes out at a share of the remaining lease, within fixed
 bounds, and both figures are on [The relay](../router/relay.md#the-companion-protocol). A presence report goes out at
 most once a minute ([Presence](reports.md#presence)).
 

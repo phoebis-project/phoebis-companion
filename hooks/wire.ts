@@ -406,14 +406,18 @@ function settle($: EngineInterface, config: Settings, record: SessionRecord, rep
   // A log call that throws below would otherwise leave the owed mark on a report the router refused, and each later
   // registration would send the refused set again.
   settled(report)
-  reportFailed($, 'refused')
   // The router never takes a report that it refused with a code, and behind a report of another kind the next report
-  // of a session at work registers it again, so the mod drops both rather than retrying. The router keeps no trace of
-  // the report, which leaves this line as the one sign of a body the mod built wrong.
+  // of a session at work registers it again, so the mod drops both rather than retrying. Behind a dropped registration
+  // that next report would meet `unknown_instance` and register again at once, round after round, so a registration
+  // goes back under the backoff.
+  const again = report.event === 'session_start'
+  if (again) retryLater($, report, now, 'refused')
+  else reportFailed($, 'refused')
+  // The router keeps no trace of the report, which leaves this line as the one sign of a body the mod built wrong.
   const { code } = refusal
   const named = code !== undefined && CODE.test(code) ? `with code ${code}` : 'with no code'
-  say($, `the router answered status ${response.status} ${named} to the ${report.event} report, so the mod drops it`,
-    { to: 'debug' })
+  say($, `the router answered status ${response.status} ${named} to the ${report.event} report, so the mod ` +
+    (again ? 'sends it again under its backoff' : 'drops it'), { to: 'debug' })
 }
 
 // The kind of an acknowledged report that paces the reads of the session route.
