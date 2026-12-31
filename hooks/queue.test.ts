@@ -443,7 +443,6 @@ test('queued reports collapse into one heartbeat, the newest state per agent and
     { event: 'agent_facts', agent_id: 'worker', description: 'Review the retry loop', name: 'second' },
     { event: 'session_facts', branch: 'main', title: 'second' },
   ])
-  expect(collapse(queue, { event: 'session_end' })).toEqual([{ event: 'session_end' }])
 })
 
 test('restore puts a report back at the head unless a queued one supersedes it, and a restored prompt drops a ' +

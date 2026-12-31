@@ -10,19 +10,21 @@ export type FactKind = keyof FactOptions
 export type Report =
   | { event: 'session_start'; reported_facts: FactKind[]; cache_warming: boolean; previous_instance_id?: string }
   | { event: 'heartbeat' }
-  | { event: 'session_end' }
   | { event: 'agent_start'; agent_id: string }
   | { event: 'activity'; agent_id: string; kind: 'prompt' | 'presence' }
   | ({ event: 'state'; agent_id: string; state: SavedAgent['state'] } & Partial<ParkFields>)
   | ({ event: 'session_facts' } & SessionFactSet)
   | ({ event: 'agent_facts'; agent_id: string } & AgentFactSet)
 
+/** The end of a session, which goes out past the queue, so no queued report is one. */
+export type SessionEnd = { event: 'session_end' }
+
 /** A report of display state. Each other report is a lifecycle report and goes out ahead of it. */
 export function isFacts(report: Report): boolean {
   return report.event === 'session_facts' || report.event === 'agent_facts'
 }
 
-export type Body = Report & {
+export type Body = (Report | SessionEnd) & {
   protocol: 1
   session_id: string
   instance_id: string
@@ -120,7 +122,7 @@ export function nextSequence(previous: number, nowMs: number): number {
   return Math.max(previous + 1, nowMs)
 }
 
-export function agentOf(report: Report): string | undefined {
+export function agentOf(report: Report | SessionEnd): string | undefined {
   return 'agent_id' in report ? report.agent_id : undefined
 }
 
@@ -130,8 +132,6 @@ export function sameAgent(report: Report, event: Report['event'], agent: string)
 
 export function collapse(queue: Report[], report: Report): Report[] {
   switch (report.event) {
-    case 'session_end':
-      return [report]
     case 'session_start':
       return [report, ...queue.filter((queued) => queued.event !== 'session_start')]
     case 'heartbeat':
@@ -185,8 +185,6 @@ function supersedes(queued: Report, report: Report): boolean {
     case 'heartbeat':
     case 'session_facts':
       return queued.event === report.event
-    case 'session_end':
-      return false
     case 'agent_start':
     case 'agent_facts':
       return sameAgent(queued, report.event, report.agent_id)

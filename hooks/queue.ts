@@ -10,7 +10,7 @@ import {
   restore,
   sameAgent,
 } from './rules'
-import type { AgentRecord, Body, Park, Report } from './rules'
+import type { AgentRecord, Body, Park, Report, SessionEnd } from './rules'
 import type { Settings } from './settings'
 
 // What waits for the router and what it is sent under: the queued reports and the one that is out, the settings, the
@@ -182,7 +182,7 @@ export function conflictOver(): void {
   if (session !== undefined) session.conflicted = undefined
 }
 
-export function buildBody(session: SessionRecord, report: Report, nowMs: number): Body {
+export function buildBody(session: SessionRecord, report: Report | SessionEnd, nowMs: number): Body {
   session.sequence = nextSequence(session.sequence, nowMs)
   const body: Body = {
     ...report,
