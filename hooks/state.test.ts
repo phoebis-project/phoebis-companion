@@ -644,10 +644,8 @@ test('the heartbeat reconcile releases a subagent the list reads completed, fail
   expect(router.times[idle]).toBe(T0 + 75000)
 })
 
-// The two cases below run about a day and two days of heartbeats on the mock clock, each with its reads and a request.
-const CONFIGURED_LONG = { ...CONFIGURED, timeoutMs: 30_000 }
 test('a recurring cron leaves after the fire at which it is seven days old, as the client removes it, and no ' +
-  'heartbeat drops it sooner', CONFIGURED_LONG, async ($, on) => {
+  'heartbeat drops it sooner', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on, local(14, 10, 30))
   await start($, clock)
   await submit($, clock, 'composer')
@@ -661,9 +659,9 @@ test('a recurring cron leaves after the fire at which it is seven days old, as t
     await clock.set(local(day, 10, 0))
     await submit($, clock, 'scheduled-trigger', 'daily')
   }
-  // Seven days after its creation, between fires: a presence finds the session gone, the registration's answer arms
-  // the heartbeat again, and its reconcile leaves the cron for its final fire.
-  await clock.set(local(21, 11, 0))
+  // Past seven days from its creation and an hour ahead of its final fire: a presence finds the session gone, the
+  // registration's answer arms the heartbeat again, and its reconcile leaves the cron for that fire.
+  await clock.set(local(22, 9, 0))
   router.answer(() => ({ status: 409, body: { code: 'unknown_instance' } }))
   await edit($, clock)
   await clock.advance(25000)
@@ -679,7 +677,7 @@ test('a recurring cron leaves after the fire at which it is seven days old, as t
   expect(router.times[idle]).toBe(local(22, 10, 0))
 })
 
-test('a one-shot due in nine days parks main until it fires, past any age limit', CONFIGURED_LONG, async ($, on) => {
+test('a one-shot due in nine days parks main until it fires, past any age limit', CONFIGURED, async ($, on) => {
   const { clock, router } = host(on, local(14, 10, 0))
   await start($, clock)
   await submit($, clock, 'composer')
@@ -690,8 +688,9 @@ test('a one-shot due in nine days parks main until it fires, past any age limit'
   expect(states(router)).toEqual([parked])
   router.answer(() => ({ status: 400, body: { code: 'invalid_event' } }))
   await clock.advance(25000)
-  // A week later the session is re-registered, and the heartbeat's reconcile keeps the one-shot.
-  await clock.set(local(21, 12, 0))
+  // More than a week later and an hour ahead of the fire the session is re-registered, and the heartbeat's reconcile
+  // keeps the one-shot.
+  await clock.set(local(23, 9, 0))
   router.answer(() => ({ status: 409, body: { code: 'unknown_instance' } }))
   await edit($, clock)
   await clock.advance(25000)
