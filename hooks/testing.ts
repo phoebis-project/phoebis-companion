@@ -39,7 +39,8 @@ type Refusal = { code: string; instance_id?: string; request_generation?: number
 type SavedKey = 'cursor' | 'facts' | 'model'
 
 /** The calls of the host that a test can delay once. */
-type DelayKey = 'envSet' | 'git' | 'id' | 'list' | 'model' | 'register' | 'store' | 'storeWrite'
+type DelayKey = 'envSet' | 'git' | 'id' | 'list' | 'model' | 'register' | 'store' | 'storeWrite' |
+  `write:${SavedKey}`
 
 const SESSION_PATH = '/v0/companion/session'
 
@@ -578,7 +579,6 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   const writeHolds: Record<SavedKey, { land?: () => void }[]> = { cursor: [], facts: [], model: [] }
   const writesDenial: Partial<Record<SavedKey, string>> = {}
   const delays = new Map<DelayKey, number>()
-  const writeDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
   const writesDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
   // The agents the router holds per session, each with its generation.
   const held = new Map<string, Map<string, number>>()
@@ -711,7 +711,7 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       delays.set('storeWrite', ms)
     },
     delayWrite: (key, ms) => {
-      writeDelayMs[key] = ms
+      delays.set(`write:${key}`, ms)
     },
     delayWrites: (key, ms) => {
       writesDelayMs[key] = ms
@@ -937,10 +937,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
           hold.land = () => resolve(write())
         })
       }
-      const ms = writeDelayMs[key] > 0 ? writeDelayMs[key] : writesDelayMs[key]
-      writeDelayMs[key] = 0
-      if (ms === 0) return write()
-      return clock.sleep(ms).then(write)
+      const ms = takeDelay(`write:${key}`) || writesDelayMs[key]
+      return ms > 0 ? clock.sleep(ms).then(write) : write()
     }
     const denial = identityWriteDenials.shift()
     if (denial !== undefined) return { deny: denial }

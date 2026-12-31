@@ -552,9 +552,7 @@ function refusedReport($: EngineInterface, record: SessionRecord, report: Report
       // A live holder's lease lapses unless it reports, and the router names it from then on, so the start waits
       // under the backoff rather than ending the session. No acknowledgment and no read arrive meanwhile, so the mark
       // tells that the line's figures age.
-      requeue(report)
-      delay($, lifecycleTrack, now)
-      reportFailed($, 'refused')
+      retryLater($, report, now, 'refused')
       if (record.conflicted !== true) {
         conflictTold()
         say($, `another instance reports session ${record.id}, so the start is retried once its lease lapses`)
