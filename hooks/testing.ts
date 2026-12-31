@@ -38,6 +38,9 @@ type Refusal = { code: string; instance_id?: string; request_generation?: number
 /** The values the mod saves in the host's state beside its identity. */
 type SavedKey = 'cursor' | 'facts' | 'model'
 
+/** The calls of the host that a test can delay once. */
+type DelayKey = 'envSet' | 'git' | 'id' | 'list' | 'model' | 'register' | 'store' | 'storeWrite'
+
 const SESSION_PATH = '/v0/companion/session'
 
 /**
@@ -574,14 +577,7 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   const writeDenials: Record<SavedKey, string[]> = { cursor: [], facts: [], model: [] }
   const writeHolds: Record<SavedKey, { land?: () => void }[]> = { cursor: [], facts: [], model: [] }
   const writesDenial: Partial<Record<SavedKey, string>> = {}
-  let envSetDelayMs = 0
-  let gitDelayMs = 0
-  let idDelayMs = 0
-  let listDelayMs = 0
-  let modelDelayMs = 0
-  let registerDelayMs = 0
-  let storeDelayMs = 0
-  let storeWriteDelayMs = 0
+  const delays = new Map<DelayKey, number>()
   const writeDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
   const writesDelayMs: Record<SavedKey, number> = { cursor: 0, facts: 0, model: 0 }
   // The agents the router holds per session, each with its generation.
@@ -605,6 +601,13 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   }
   for (const [key, value] of Object.entries(options.values ?? {})) valuesOf(id).set(key, value)
   let spawned = 0
+
+  // A delay holds one call, so the read takes it out.
+  function takeDelay(key: DelayKey): number {
+    const ms = delays.get(key) ?? 0
+    delays.delete(key)
+    return ms
+  }
 
   const router: FakeRouter = {
     requests: [],
@@ -684,28 +687,28 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       submits.push(fn)
     },
     delayEnvSet: (ms) => {
-      envSetDelayMs = ms
+      delays.set('envSet', ms)
     },
     delayGit: (ms) => {
-      gitDelayMs = ms
+      delays.set('git', ms)
     },
     delayId: (ms) => {
-      idDelayMs = ms
+      delays.set('id', ms)
     },
     delayList: (ms) => {
-      listDelayMs = ms
+      delays.set('list', ms)
     },
     delayModel: (ms) => {
-      modelDelayMs = ms
+      delays.set('model', ms)
     },
     delayRegister: (ms) => {
-      registerDelayMs = ms
+      delays.set('register', ms)
     },
     delayStore: (ms) => {
-      storeDelayMs = ms
+      delays.set('store', ms)
     },
     delayStoreWrite: (ms) => {
-      storeWriteDelayMs = ms
+      delays.set('storeWrite', ms)
     },
     delayWrite: (key, ms) => {
       writeDelayMs[key] = ms
@@ -872,11 +875,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     router.reached.push('session.id')
     const denial = idDenials.shift()
     if (denial !== undefined) return { deny: denial }
-    if (idDelayMs > 0) {
-      const ms = idDelayMs
-      idDelayMs = 0
-      await clock.sleep(ms)
-    }
+    const ms = takeDelay('id')
+    if (ms > 0) await clock.sleep(ms)
     return { value: id }
   })
   on('session.cwd', () => {
@@ -898,11 +898,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     if (e.name === 'ANTHROPIC_CUSTOM_HEADERS') {
       const denial = envSetDenials.shift()
       if (denial !== undefined) return { deny: denial }
-    }
-    if (e.name === 'ANTHROPIC_CUSTOM_HEADERS' && envSetDelayMs > 0) {
-      const ms = envSetDelayMs
-      envSetDelayMs = 0
-      await clock.sleep(ms)
+      const ms = takeDelay('envSet')
+      if (ms > 0) await clock.sleep(ms)
     }
     router.envWrites.push({ name: e.name, value: e.value })
     // The op answers an object whose deny field is absent when the write was made.
@@ -913,11 +910,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     // The host reads under the session the call was made in, as it writes, whatever id it moves to while the read is
     // held.
     const under = id
-    if (e.key === 'model' && modelDelayMs > 0) {
-      const ms = modelDelayMs
-      modelDelayMs = 0
-      await clock.sleep(ms)
-    }
+    const ms = e.key === 'model' ? takeDelay('model') : 0
+    if (ms > 0) await clock.sleep(ms)
     if (e.key !== 'identity') {
       const own = valuesOf(under)
       return { value: { value: own.get(e.key), version: own.has(e.key) ? 1 : 0 } }
@@ -957,11 +951,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
   })
   on('store.get', async (_$, e) => {
     router.reached.push('store.get')
-    if (e.key.startsWith('identity:') && storeDelayMs > 0) {
-      const ms = storeDelayMs
-      storeDelayMs = 0
-      await clock.sleep(ms)
-    }
+    const ms = e.key.startsWith('identity:') ? takeDelay('store') : 0
+    if (ms > 0) await clock.sleep(ms)
     return { value: router.store.get(e.key) }
   })
   on('store.set', (_$, e) => {
@@ -971,10 +962,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       router.store.set(e.key, JSON.parse(JSON.stringify(e.value)))
       return { value: undefined }
     }
-    if (!e.key.startsWith('identity:') || storeWriteDelayMs === 0) return write()
-    const ms = storeWriteDelayMs
-    storeWriteDelayMs = 0
-    return clock.sleep(ms).then(write)
+    const ms = e.key.startsWith('identity:') ? takeDelay('storeWrite') : 0
+    return ms > 0 ? clock.sleep(ms).then(write) : write()
   })
   on('store.delete', (_$, e) => {
     router.reached.push('store.delete')
@@ -990,11 +979,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     router.reached.push('process.run')
     router.commands.push([...e.argv])
     if (e.argv[0] === 'git') {
-      if (gitDelayMs > 0) {
-        const ms = gitDelayMs
-        gitDelayMs = 0
-        await clock.sleep(ms)
-      }
+      const ms = takeDelay('git')
+      if (ms > 0) await clock.sleep(ms)
       const scripted = gits.shift()
       let answer: GitAnswer
       if (scripted !== undefined) {
@@ -1039,11 +1025,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
     router.reached.push('tool.register')
     const denial = registerDenials.shift()
     if (denial !== undefined) return { deny: denial }
-    if (registerDelayMs > 0) {
-      const ms = registerDelayMs
-      registerDelayMs = 0
-      await clock.sleep(ms)
-    }
+    const ms = takeDelay('register')
+    if (ms > 0) await clock.sleep(ms)
     router.tools.push(e)
     return { value: { tool: `mcp__phoebis-companion__${e.name}` } }
   })
@@ -1060,11 +1043,8 @@ export function fakeRouter(on: On, clock: MockClock, options: FakeOptions = {}):
       })
       return { value: rows as AgentInfo[] }
     }
-    if (listDelayMs > 0) {
-      const ms = listDelayMs
-      listDelayMs = 0
-      await clock.sleep(ms)
-    }
+    const ms = takeDelay('list')
+    if (ms > 0) await clock.sleep(ms)
     return { value: agents as AgentInfo[] }
   })
 
