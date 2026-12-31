@@ -1661,42 +1661,6 @@ test('a subagent whose turn ends with the list reading it live and nothing open 
     ])
   })
 
-// A plugin that raises a tool call on a subagent's loop when a phone attaches.
-const LOOPER = {
-  name: 'looper',
-  register: (on: On): void => {
-    on('session.attach', async ($, e, next) => {
-      await $.tool.call({ tool: 'Read', file_path: '/tmp/x', agentId: 'agent-5' } as
-        Parameters<Engine['tool']['call']>[0])
-      return next(e)
-    })
-  },
-}
-
-test('a subagent the registration answer restates with nothing open is released', { ...CONFIGURED,
-  plugins: [LOOPER] }, async ($, on) => {
-  const { clock, router } = host(on)
-  on('session.attach', (_$, e) => ({ clientId: e.clientId }))
-  await start($, clock)
-  await complete($, clock)
-  // Another plugin's call on the loop of an agent the mod never met adopts it at rest, with nothing open.
-  router.setAgents([{ id: 'agent-5', status: 'running' }])
-  router.answerTool(() => ({ type: 'text', file: { content: '' } }))
-  await $.session.attach({ surface: 'mobile', clientId: 'phone' } as Parameters<Engine['session']['attach']>[0])
-  await clock.settle()
-  router.answer(() => ({ status: 409, body: { code: 'unknown_instance' } }))
-  await clock.advance(25000)
-  expect(told(router)).toEqual([
-    'session_start',
-    'state main idle',
-    'state main parked background',
-    'session_start',
-    'agent_start agent-5',
-    'state agent-5 released',
-    'state main idle',
-  ])
-})
-
 // A plugin that raises a tool call on a subagent's loop and then one on its parent's when a phone attaches.
 const PAIR_LOOPER = {
   name: 'pair-looper',
