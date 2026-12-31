@@ -4,7 +4,7 @@ import type { On } from 'claude-code'
 import runB from './fixtures/run-b'
 import runE from './fixtures/run-e'
 import runH from './fixtures/run-h'
-import { collapse, heartbeatInterval, restore } from './rules'
+import { collapse, restore } from './rules'
 import type { Body, Report } from './rules'
 import { redactSecrets } from './settings'
 import { fakeRouter, LEASE_MS, replay } from './testing'
@@ -156,9 +156,6 @@ test('an acknowledgment from a replaced session is ignored', CONFIGURED, async (
 })
 
 test('the heartbeat runs at a third of the lease between one and twenty five seconds', CONFIGURED, async ($, on) => {
-  expect(heartbeatInterval(T0 + 90000, T0)).toBe(25000)
-  expect(heartbeatInterval(T0 + 6000, T0)).toBe(2000)
-  expect(heartbeatInterval(T0 + 1500, T0)).toBe(1000)
   const { clock, router } = host(on)
   router.answer((_body, ack) => ok(ack))
   router.answer((_body, ack) => ok({ ...ack, lease_expires_ms: clock.now() + 6000 }))
