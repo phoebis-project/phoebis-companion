@@ -6,7 +6,7 @@ version in the plugin's manifest. A change that is in no release yet stands unde
 section while one waits, and that section carries no tag. The section of a release whose run failed stays as that
 release's tag holds it, since the tag stays published.
 
-## Unreleased
+## 0.2.7
 
 - A registration that the router refuses with a code of its own under a `400` or a `413` goes out again under the
   backoff of 1 to 30 seconds, and the mod's other reports wait behind it. The mod writes one line per refusal to Claude
